@@ -1,7 +1,11 @@
 package com.example.autodiagnostic.presentation.ui.session_detail
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -28,6 +32,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.autodiagnostic.data.local.entity.DiagnosticResultEntity
 import com.example.autodiagnostic.data.local.entity.DiagnosticSessionEntity
+import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
+import com.example.autodiagnostic.presentation.state.OperationState
 import com.example.autodiagnostic.presentation.viewmodel.SessionDetailViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -39,6 +45,15 @@ fun SessionDetailScreen(
     viewModel: SessionDetailViewModel = viewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            viewModel.startRecording()
+        } else {
+            viewModel.onRecordingPermissionDenied()
+        }
+    }
 
     LaunchedEffect(sessionId) {
         viewModel.load(sessionId)
@@ -77,6 +92,14 @@ fun SessionDetailScreen(
                             .joinToString(" ")
                             .ifBlank { "Автомобиль" }
                     )
+                    RecordingControls(
+                        session = uiState.session!!,
+                        captureOperation = uiState.captureOperation,
+                        onStartRecording = {
+                            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        },
+                        onStopRecording = viewModel::stopRecording
+                    )
                     ResultsSection(results = uiState.results)
                     Button(onClick = { onOpenResult(sessionId) }) {
                         Text("Открыть результат")
@@ -109,6 +132,81 @@ private fun SessionInfo(session: DiagnosticSessionEntity, carName: String) {
             InfoLine("Акселерометр", session.accelerometerFilePath ?: "не задано")
             InfoLine("Гироскоп", session.gyroscopeFilePath ?: "не задано")
             InfoLine("Метаданные", session.metadataFilePath ?: "не задано")
+        }
+    }
+}
+
+@Composable
+private fun RecordingControls(
+    session: DiagnosticSessionEntity,
+    captureOperation: OperationState,
+    onStartRecording: () -> Unit,
+    onStopRecording: () -> Unit
+) {
+    val canStart = session.status == AutoDiagnosticRepository.SESSION_STATUS_CREATED ||
+        session.status == AutoDiagnosticRepository.SESSION_STATUS_FAILED ||
+        session.status == AutoDiagnosticRepository.SESSION_STATUS_INCOMPLETE
+    val canStop = session.status == AutoDiagnosticRepository.SESSION_STATUS_RECORDING
+    val operationInProgress = captureOperation == OperationState.InProgress
+
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text("Запись сигналов", style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = "Используются микрофон, акселерометр и гироскоп при наличии. " +
+                    "На эмуляторе сигналы могут быть тестовыми.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            when (val operation = captureOperation) {
+                is OperationState.Error -> Text(
+                    text = operation.message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OperationState.InProgress -> Text(
+                    text = "Выполняется операция записи...",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                is OperationState.Success -> Text(
+                    text = operation.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                OperationState.Idle -> Unit
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canStart) {
+                    Button(
+                        onClick = onStartRecording,
+                        enabled = !operationInProgress
+                    ) {
+                        Text("Начать запись")
+                    }
+                }
+                if (canStop) {
+                    Button(
+                        onClick = onStopRecording,
+                        enabled = !operationInProgress
+                    ) {
+                        Text("Остановить запись")
+                    }
+                }
+            }
+
+            if (!canStart && !canStop) {
+                Text(
+                    text = "Для текущего статуса сеанса запись недоступна.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

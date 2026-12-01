@@ -7,6 +7,9 @@ import com.example.autodiagnostic.AutoDiagnosticApplication
 import com.example.autodiagnostic.data.local.entity.CarEntity
 import com.example.autodiagnostic.data.local.entity.DiagnosticResultEntity
 import com.example.autodiagnostic.data.local.entity.DiagnosticSessionEntity
+import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
+import com.example.autodiagnostic.domain.model.OperationResult
+import com.example.autodiagnostic.presentation.state.OperationState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,11 +21,14 @@ data class SessionDetailUiState(
     val session: DiagnosticSessionEntity? = null,
     val car: CarEntity? = null,
     val results: List<DiagnosticResultEntity> = emptyList(),
+    val captureOperation: OperationState = OperationState.Idle,
     val error: String? = null
 )
 
 class SessionDetailViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = (application as AutoDiagnosticApplication).repository
+    private val app = application as AutoDiagnosticApplication
+    private val repository = app.repository
+    private val signalCapture = app.signalCapture
 
     private val _uiState = MutableStateFlow(SessionDetailUiState())
     val uiState: StateFlow<SessionDetailUiState> = _uiState.asStateFlow()
@@ -50,8 +56,20 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
                         isLoading = false,
                         session = session,
                         car = car,
-                        results = results
+                        results = results,
+                        error = null
                     )
+                }
+
+                repository.observeAllSessions().collect { sessions ->
+                    val updatedSession = sessions.firstOrNull { it.id == sessionId }
+                    _uiState.update { state ->
+                        if (updatedSession != null) {
+                            state.copy(session = updatedSession, isLoading = false, error = null)
+                        } else {
+                            state.copy(isLoading = false, error = "Сеанс не найден")
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 _uiState.update {
@@ -61,6 +79,53 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
             }
+        }
+    }
+
+    fun startRecording() {
+        val sessionId = _uiState.value.session?.id ?: return
+        if (_uiState.value.session?.status == AutoDiagnosticRepository.SESSION_STATUS_RECORDING) return
+        if (_uiState.value.captureOperation == OperationState.InProgress) return
+
+        _uiState.update { it.copy(captureOperation = OperationState.InProgress) }
+        viewModelScope.launch {
+            when (val result = signalCapture.start(sessionId)) {
+                is OperationResult.Success -> {
+                    _uiState.update { it.copy(captureOperation = OperationState.Idle) }
+                }
+                is OperationResult.Failure -> {
+                    _uiState.update {
+                        it.copy(captureOperation = OperationState.Error(result.message))
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopRecording() {
+        val sessionId = _uiState.value.session?.id ?: return
+        if (_uiState.value.captureOperation == OperationState.InProgress) return
+
+        _uiState.update { it.copy(captureOperation = OperationState.InProgress) }
+        viewModelScope.launch {
+            when (val result = signalCapture.stop(sessionId)) {
+                is OperationResult.Success -> {
+                    _uiState.update { it.copy(captureOperation = OperationState.Idle) }
+                }
+                is OperationResult.Failure -> {
+                    _uiState.update {
+                        it.copy(captureOperation = OperationState.Error(result.message))
+                    }
+                }
+            }
+        }
+    }
+
+    fun onRecordingPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                captureOperation = OperationState.Error("Нет разрешения на запись аудио")
+            )
         }
     }
 }
