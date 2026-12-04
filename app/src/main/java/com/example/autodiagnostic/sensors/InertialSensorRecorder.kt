@@ -9,6 +9,8 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import com.example.autodiagnostic.domain.model.OperationResult
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 internal data class InertialCaptureInfo(
@@ -59,13 +61,13 @@ internal class InertialSensorRecorder(
 
     private var accelerometerSensorName: String = ""
     private var gyroscopeSensorName: String? = null
-    private var requestedDelayUs: Int = SensorManager.SENSOR_DELAY_FASTEST
     private var startElapsedRealtimeNanos: Long = 0L
     private var gyroscopeSensorPresent: Boolean = false
     private var startWarnings: List<String> = emptyList()
 
     @Volatile
     private var running = false
+    private val writeFailed = AtomicBoolean()
 
     fun start(): OperationResult<InertialCaptureInfo> {
         if (running) {
@@ -82,6 +84,7 @@ internal class InertialSensorRecorder(
         val warnings = mutableListOf<String>()
         accelerometerInvalidEvents.set(0)
         gyroscopeInvalidEvents.set(0)
+        writeFailed.set(false)
 
         try {
             val accelWriter = SensorCsvWriter(accelerometerFile)
@@ -103,7 +106,7 @@ internal class InertialSensorRecorder(
             if (!manager.registerListener(
                     accelListener,
                     accelSensor,
-                    SensorManager.SENSOR_DELAY_FASTEST,
+                    REQUESTED_DELAY_US,
                     this.handler
                 )
             ) {
@@ -121,7 +124,7 @@ internal class InertialSensorRecorder(
                 if (manager.registerListener(
                         gyroListener,
                         gyroscope,
-                        SensorManager.SENSOR_DELAY_FASTEST,
+                        REQUESTED_DELAY_US,
                         this.handler
                     )
                 ) {
@@ -138,7 +141,6 @@ internal class InertialSensorRecorder(
             running = true
             accelerometerSensorName = accelSensor.name
             gyroscopeSensorName = if (gyroRegistered) gyroscope?.name else null
-            requestedDelayUs = SensorManager.SENSOR_DELAY_FASTEST
             gyroscopeSensorPresent = gyroRegistered
             startElapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
             startWarnings = warnings.toList()
@@ -147,7 +149,7 @@ internal class InertialSensorRecorder(
                 InertialCaptureInfo(
                     accelerometerSensorName = accelerometerSensorName,
                     gyroscopeSensorName = gyroscopeSensorName,
-                    requestedDelayUs = requestedDelayUs,
+                    requestedDelayUs = REQUESTED_DELAY_US,
                     startElapsedRealtimeNanos = startElapsedRealtimeNanos,
                     gyroscopeSensorPresent = gyroscopeSensorPresent,
                     warnings = startWarnings
@@ -194,12 +196,12 @@ internal class InertialSensorRecorder(
 
         val accelClosed = closeWriterQuietly(accelerometerWriter)
         val gyroClosed = closeWriterQuietly(gyroscopeWriter)
-        val complete = accelClosed && gyroClosed
+        val complete = accelClosed && gyroClosed && !writeFailed.get()
 
         val result = InertialCaptureResult(
             accelerometerSensorName = accelerometerSensorName,
             gyroscopeSensorName = gyroscopeSensorName,
-            requestedDelayUs = requestedDelayUs,
+            requestedDelayUs = REQUESTED_DELAY_US,
             startElapsedRealtimeNanos = startElapsedRealtimeNanos,
             accelerometer = accelStats,
             gyroscope = gyroStats,
@@ -220,6 +222,7 @@ internal class InertialSensorRecorder(
     ): SensorEventListener {
         return object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent) {
+                if (writeFailed.get()) return
                 val values = event.values
                 if (values.size < REQUIRED_VALUE_COUNT ||
                     event.timestamp < 0L ||
@@ -230,13 +233,19 @@ internal class InertialSensorRecorder(
                     invalidEvents.incrementAndGet()
                     return
                 }
-                writer.write(
-                    timestampNs = event.timestamp,
-                    accuracy = event.accuracy,
-                    x = values[0].toDouble(),
-                    y = values[1].toDouble(),
-                    z = values[2].toDouble()
-                )
+                try {
+                    writer.write(
+                        timestampNs = event.timestamp,
+                        accuracy = event.accuracy,
+                        x = values[0].toDouble(),
+                        y = values[1].toDouble(),
+                        z = values[2].toDouble()
+                    )
+                } catch (_: IllegalArgumentException) {
+                    invalidEvents.incrementAndGet()
+                } catch (_: IOException) {
+                    writeFailed.set(true)
+                }
             }
 
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
@@ -301,6 +310,8 @@ internal class InertialSensorRecorder(
 
     private companion object {
         const val THREAD_NAME = "AutoDiagnosticSensorCapture"
+        // Android limits ordinary listener registration to 200 Hz.
+        const val REQUESTED_DELAY_US = 5_000
         const val THREAD_JOIN_TIMEOUT_MS = 200L
         const val REQUIRED_VALUE_COUNT = 3
         const val WARNING_GYROSCOPE_UNAVAILABLE = "GYROSCOPE_UNAVAILABLE"

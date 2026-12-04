@@ -28,7 +28,6 @@ android {
         release {
             optimization {
                 enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
     }
@@ -36,6 +35,17 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
+    androidResources {
+        noCompress.add("tflite")
+    }
+
+    val modelDirectory = providers.gradleProperty("acousticModelDir")
+        .orElse("ml/data/kwerimoto_audio_v1_final/android")
+    sourceSets.getByName("main").assets.directories.add(rootProject.file(modelDirectory.get()).absolutePath)
+    val parityDirectory = providers.gradleProperty("acousticParityDir")
+        .orElse("ml/data/android_parity_inputs")
+    sourceSets.getByName("androidTest").assets.directories.add(rootProject.file(parityDirectory.get()).absolutePath)
 
     testOptions {
         unitTests {
@@ -68,6 +78,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.lite.rt)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
@@ -76,4 +87,6 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit)
 }

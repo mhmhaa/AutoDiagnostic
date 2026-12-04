@@ -33,6 +33,7 @@ internal class SensorCsvWriter(file: File) : Closeable {
     @Synchronized
     fun write(timestampNs: Long, accuracy: Int, x: Double, y: Double, z: Double) {
         require(timestampNs >= 0L) { "timestampNs must not be negative" }
+        require(lastTimestampNs?.let { timestampNs > it } != false) { "Sensor timestamp must increase" }
         require(!x.isNaN() && !x.isInfinite() && !y.isNaN() && !y.isInfinite() && !z.isNaN() && !z.isInfinite()) {
             "Sensor values must be finite"
         }
