@@ -71,6 +71,22 @@ class SignalCaptureFilesTest {
     }
 
     @Test
+    fun sensorCsvWriterRejectsRepeatedAndReorderedTimestamps() {
+        val file = File(temporaryFolder.root, "accelerometer.csv")
+        SensorCsvWriter(file).use { writer ->
+            writer.write(2_000L, 3, 0.0, 0.0, 9.8)
+            for (timestamp in listOf(2_000L, 1_999L)) {
+                org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+                    writer.write(timestamp, 3, 0.0, 0.0, 9.8)
+                }
+            }
+            writer.write(2_001L, 3, 0.0, 0.0, 9.8)
+            assertEquals(2, writer.stats().eventCount)
+        }
+        assertEquals(listOf("2000", "2001"), file.readLines().drop(1).map { it.substringBefore(',') })
+    }
+
+    @Test
     fun sessionMetadataJsonContainsContractFields() {
         val file = File(temporaryFolder.root, "session_metadata.json")
         val metadata = SessionMetadata(

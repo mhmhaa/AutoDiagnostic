@@ -9,6 +9,7 @@ import com.example.autodiagnostic.presentation.state.OperationState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -20,17 +21,21 @@ data class CreateSessionUiState(
 )
 
 class CreateSessionViewModel(application: Application) : AndroidViewModel(application) {
-    private val repository = (application as AutoDiagnosticApplication).repository
+    private val app = application as AutoDiagnosticApplication
+    private val repository = app.repository
 
     private val _uiState = MutableStateFlow(CreateSessionUiState())
     val uiState: StateFlow<CreateSessionUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            repository.observeCars().collect { cars ->
+            combine(repository.observeCars(), app.vehicleAppearance.activeCarId) { cars, activeId ->
+                cars to activeId
+            }.collect { (cars, activeId) ->
                 _uiState.update { state ->
                     val selected = state.selectedCarId?.takeIf { id -> cars.any { it.id == id } }
-                        ?: cars.firstOrNull()?.id
+                        ?: cars.firstOrNull { it.id == activeId }?.id
+                        ?: cars.minByOrNull { it.createdAtUtc }?.id
                     state.copy(
                         cars = cars,
                         isLoadingCars = false,

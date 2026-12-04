@@ -41,6 +41,26 @@ class AutoDiagnosticRepositoryTest {
     }
 
     @Test
+    fun interruptedRecordingRecoveryPreservesStoredPaths() = runTest {
+        val carId = addTestCar()
+        val unfinished = repository.createSession(
+            carId = carId,
+            status = AutoDiagnosticRepository.SESSION_STATUS_RECORDING,
+            audioFilePath = "sessions/unfinished/audio/original_audio.wav"
+        )
+        val recorded = repository.createSession(carId = carId, status = AutoDiagnosticRepository.SESSION_STATUS_RECORDED)
+
+        assertEquals(1, repository.recoverInterruptedRecordings())
+        val recovered = checkNotNull(repository.getSession(unfinished))
+        assertEquals(AutoDiagnosticRepository.SESSION_STATUS_INCOMPLETE, recovered.status)
+        assertEquals("sessions/unfinished/audio/original_audio.wav", recovered.audioFilePath)
+        assertNull(recovered.endedAtUtc)
+        assertFalse(AutoDiagnosticRepository.canStartRecording(recovered))
+        assertEquals(AutoDiagnosticRepository.SESSION_STATUS_RECORDED, repository.getSession(recorded)?.status)
+        assertEquals(0, repository.recoverInterruptedRecordings())
+    }
+
+    @Test
     fun addAndGetCar() = runTest {
         val carId = addTestCar()
 

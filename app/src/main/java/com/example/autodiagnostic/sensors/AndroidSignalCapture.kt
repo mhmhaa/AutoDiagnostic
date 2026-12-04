@@ -16,6 +16,8 @@ import java.io.File
 import java.io.IOException
 import java.time.Instant
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -33,6 +35,7 @@ class AndroidSignalCapture(
     private val sensorManager = appContext.getSystemService(SensorManager::class.java)
 
     private val lock = Any()
+    private val operationMutex = Mutex()
 
     @Volatile
     private var activeSessionId: String? = null
@@ -53,11 +56,11 @@ class AndroidSignalCapture(
     private var sessionStartElapsedRealtimeNanos: Long = 0L
 
     override suspend fun start(sessionId: String): OperationResult<Unit> {
-        return withContext(Dispatchers.IO) { startInternal(sessionId) }
+        return withContext(Dispatchers.IO) { operationMutex.withLock { startInternal(sessionId) } }
     }
 
     override suspend fun stop(sessionId: String): OperationResult<Unit> {
-        return withContext(Dispatchers.IO) { stopInternal(sessionId) }
+        return withContext(Dispatchers.IO) { operationMutex.withLock { stopInternal(sessionId) } }
     }
 
     private suspend fun startInternal(sessionId: String): OperationResult<Unit> {
@@ -77,10 +80,10 @@ class AndroidSignalCapture(
         if (session.status == AutoDiagnosticRepository.SESSION_STATUS_RECORDING) {
             return failure(REASON_RECORDING_IN_PROGRESS, "Session is already recording")
         }
-        if (session.status !in ALLOWED_START_STATUSES) {
+        if (!AutoDiagnosticRepository.canStartRecording(session)) {
             return failure(
                 REASON_RECORDING_FAILED,
-                "Session status '${session.status}' does not allow a new recording"
+                "Для новой записи создай другой сеанс."
             )
         }
 
@@ -98,8 +101,8 @@ class AndroidSignalCapture(
 
         val sessionsRoot = File(appContext.filesDir, "sessions")
         val sessionDirectory = File(sessionsRoot, session.id)
-        if (sessionDirectory.exists() && !sessionDirectory.deleteRecursively()) {
-            return failure(REASON_RECORDING_FAILED, "Failed to clear previous recording files")
+        if (sessionDirectory.exists()) {
+            return failure(REASON_RECORDING_FAILED, "В папке сеанса уже есть данные. Создай новый сеанс.")
         }
 
         val paths = try {
@@ -115,8 +118,12 @@ class AndroidSignalCapture(
             accelerometerFile = paths.accelerometerFile,
             gyroscopeFile = paths.gyroscopeFile
         )
+        val startedAtUtc = Instant.now().toString()
+        val startedElapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        val startedElapsedMs = startedElapsedRealtimeNanos / NANOS_PER_MILLI
         val inertialStart = inertial.start()
         if (inertialStart is OperationResult.Failure) {
+            paths.sessionDirectory.deleteRecursively()
             return failure(inertialStart.reasonCode, inertialStart.message)
         }
 
@@ -127,10 +134,6 @@ class AndroidSignalCapture(
             paths.sessionDirectory.deleteRecursively()
             return failure(audioStart.reasonCode, audioStart.message)
         }
-
-        val startedAtUtc = Instant.now().toString()
-        val startedElapsedMs = SystemClock.elapsedRealtime()
-        val startedElapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
 
         try {
             repository.updateSession(
@@ -194,7 +197,8 @@ class AndroidSignalCapture(
         val audioResult = active.audio?.stop()?.valueOrNull()
         val inertialResult = active.inertial?.stop()?.valueOrNull()
 
-        val endedAtUtc = Instant.now().toString()
+        val endedAt = Instant.now()
+        val endedAtUtc = maxOf(endedAt, active.startedAtUtc?.let(Instant::parse) ?: endedAt).toString()
         val durationMs = if (active.startedElapsedMs > 0L) {
             (SystemClock.elapsedRealtime() - active.startedElapsedMs).coerceAtLeast(0L)
         } else {
@@ -449,12 +453,6 @@ class AndroidSignalCapture(
     )
 
     private companion object {
-        val ALLOWED_START_STATUSES = setOf(
-            AutoDiagnosticRepository.SESSION_STATUS_CREATED,
-            AutoDiagnosticRepository.SESSION_STATUS_FAILED,
-            AutoDiagnosticRepository.SESSION_STATUS_INCOMPLETE
-        )
-
         const val UNIT_ACCELEROMETER = "m/s^2"
         const val UNIT_GYROSCOPE = "rad/s"
         const val NANOS_PER_MILLI = 1_000_000L

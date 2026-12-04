@@ -31,6 +31,9 @@ interface DiagnosticSessionDao {
     @Query("SELECT * FROM diagnostic_sessions ORDER BY started_at_utc DESC")
     fun observeAll(): Flow<List<DiagnosticSessionEntity>>
 
+    @Query("UPDATE diagnostic_sessions SET status = :interrupted WHERE status = :recording")
+    suspend fun markInterruptedRecordings(recording: String, interrupted: String): Int
+
     @Query("SELECT COUNT(*) FROM diagnostic_sessions WHERE car_id = :carId")
     suspend fun countForCar(carId: String): Int
 

@@ -13,3 +13,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+/ml/data/
+__pycache__/

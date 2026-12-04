@@ -9,7 +9,9 @@ import com.example.autodiagnostic.data.local.entity.DiagnosticResultEntity
 import com.example.autodiagnostic.data.local.entity.DiagnosticSessionEntity
 import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
 import com.example.autodiagnostic.domain.model.OperationResult
+import com.example.autodiagnostic.ml.AnalyzeAcousticSession
 import com.example.autodiagnostic.presentation.state.OperationState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +24,7 @@ data class SessionDetailUiState(
     val car: CarEntity? = null,
     val results: List<DiagnosticResultEntity> = emptyList(),
     val captureOperation: OperationState = OperationState.Idle,
+    val analysisOperation: OperationState = OperationState.Idle,
     val error: String? = null
 )
 
@@ -42,6 +45,7 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
             try {
+                app.awaitRecordingRecovery()
                 val session = repository.getSession(sessionId)
                 if (session == null) {
                     _uiState.update {
@@ -71,6 +75,8 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -83,13 +89,13 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
     }
 
     fun startRecording() {
-        val sessionId = _uiState.value.session?.id ?: return
-        if (_uiState.value.session?.status == AutoDiagnosticRepository.SESSION_STATUS_RECORDING) return
+        val session = _uiState.value.session ?: return
+        if (!AutoDiagnosticRepository.canStartRecording(session)) return
         if (_uiState.value.captureOperation == OperationState.InProgress) return
 
         _uiState.update { it.copy(captureOperation = OperationState.InProgress) }
         viewModelScope.launch {
-            when (val result = signalCapture.start(sessionId)) {
+            when (val result = signalCapture.start(session.id)) {
                 is OperationResult.Success -> {
                     _uiState.update { it.copy(captureOperation = OperationState.Idle) }
                 }
@@ -126,6 +132,36 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
             it.copy(
                 captureOperation = OperationState.Error("Нет разрешения на запись аудио")
             )
+        }
+    }
+
+    fun analyzeAudio() {
+        val state = _uiState.value
+        val session = state.session ?: return
+        if (!AnalyzeAcousticSession.canAnalyze(session) ||
+            state.captureOperation == OperationState.InProgress || state.analysisOperation == OperationState.InProgress
+        ) return
+        _uiState.update { it.copy(analysisOperation = OperationState.InProgress) }
+        viewModelScope.launch {
+            try {
+                when (val result = app.analyzeAcousticSession.run(session.id)) {
+                    is OperationResult.Success -> {
+                        val results = repository.getResultsForSession(session.id)
+                        _uiState.update {
+                            it.copy(results = results, analysisOperation = OperationState.Success("Результат сохранён."))
+                        }
+                    }
+                    is OperationResult.Failure -> _uiState.update {
+                        it.copy(analysisOperation = OperationState.Error(result.message))
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(analysisOperation = OperationState.Error("Не удалось сохранить результат анализа."))
+                }
+            }
         }
     }
 }

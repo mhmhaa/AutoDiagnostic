@@ -160,6 +160,9 @@ class AutoDiagnosticRepository(
 
     fun observeAllSessions(): Flow<List<DiagnosticSessionEntity>> = sessionDao.observeAll()
 
+    internal suspend fun recoverInterruptedRecordings(): Int =
+        sessionDao.markInterruptedRecordings(SESSION_STATUS_RECORDING, SESSION_STATUS_INCOMPLETE)
+
     fun observeSessionHistoryForCar(carId: String): Flow<List<DiagnosticSessionEntity>> {
         require(carId.isNotBlank()) { "Car id must not be blank" }
         return sessionDao.observeForCar(carId)
@@ -221,6 +224,8 @@ class AutoDiagnosticRepository(
         require(sessionId.isNotBlank()) { "Session id must not be blank" }
         return resultDao.observeForSession(sessionId)
     }
+
+    fun observeLatestResults(): Flow<List<DiagnosticResultEntity>> = resultDao.observeLatestResults()
 
     suspend fun getResult(id: String): DiagnosticResultEntity? {
         require(id.isNotBlank()) { "Result id must not be blank" }
@@ -390,6 +395,12 @@ class AutoDiagnosticRepository(
         const val SESSION_STATUS_PROCESSED = "processed"
         const val SESSION_STATUS_DIAGNOSED = "diagnosed"
         const val SESSION_STATUS_FAILED = "failed"
+
+        internal fun canStartRecording(session: DiagnosticSessionEntity): Boolean =
+            (session.status == SESSION_STATUS_CREATED || session.status == SESSION_STATUS_FAILED ||
+                session.status == SESSION_STATUS_INCOMPLETE) &&
+                listOf(session.audioFilePath, session.accelerometerFilePath, session.gyroscopeFilePath,
+                    session.metadataFilePath).all { it == null }
 
         val SESSION_STATUSES = setOf(
             SESSION_STATUS_CREATED,

@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.os.SystemClock
 import com.example.autodiagnostic.domain.model.OperationResult
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -129,8 +130,18 @@ internal class AudioRecorder(
             )
         }
 
+        val actualSampleRate = record.sampleRate
+        if (actualSampleRate <= 0 || record.channelCount != CHANNEL_COUNT ||
+            record.audioFormat != AudioFormat.ENCODING_PCM_16BIT
+        ) {
+            record.release()
+            return OperationResult.Failure(
+                reasonCode = REASON_UNSUPPORTED_AUDIO_FORMAT,
+                message = "Устройство не предоставило поддерживаемый вход PCM16 моно."
+            )
+        }
         val writer = try {
-            WavWriter(outputFile, sampleRate)
+            WavWriter(outputFile, actualSampleRate)
         } catch (exception: Exception) {
             record.release()
             return OperationResult.Failure(
@@ -159,7 +170,7 @@ internal class AudioRecorder(
             )
         }
 
-        sampleRateHz = sampleRate
+        sampleRateHz = actualSampleRate
         minBufferSizeBytes = minBufferSize
         bufferSizeBytes = bufferSize
         pcmBytesWritten = 0L
@@ -176,7 +187,7 @@ internal class AudioRecorder(
 
         return OperationResult.Success(
             AudioCaptureInfo(
-                sampleRateHz = sampleRate,
+                sampleRateHz = actualSampleRate,
                 channelCount = CHANNEL_COUNT,
                 encoding = ENCODING_PCM_S16LE,
                 container = CONTAINER_WAV,
@@ -189,7 +200,8 @@ internal class AudioRecorder(
     }
 
     suspend fun stop(): OperationResult<AudioCaptureResult> {
-        if (!running) {
+        val record = audioRecord
+        if (record == null) {
             return OperationResult.Failure(
                 reasonCode = REASON_RECORDING_INTERRUPTED,
                 message = "Audio capture is not running"
@@ -197,9 +209,8 @@ internal class AudioRecorder(
         }
         running = false
 
-        val record = audioRecord
         try {
-            record?.stop()
+            record.stop()
         } catch (exception: Exception) {
             failureReason = failureReason ?: "AudioRecord.stop failed: ${exception.message}"
         }
@@ -220,7 +231,7 @@ internal class AudioRecorder(
         }
 
         try {
-            record?.release()
+            record.release()
         } catch (_: Exception) {
         }
 
@@ -267,13 +278,16 @@ internal class AudioRecorder(
                         writer.writePcm(readBuffer, alignedLength)
                         pcmBytesWritten += alignedLength
                     }
-                } else if (read < 0) {
+                } else if (read < 0 && running) {
                     failureReason = "AudioRecord.read failed with code $read"
                     running = false
                 }
             }
+        } catch (exception: IOException) {
+            failureReason = "Audio file write failed: ${exception.message}"
+            running = false
         } catch (exception: Exception) {
-            failureReason = "Audio capture failed: ${exception.message}"
+            if (running) failureReason = "Audio capture failed: ${exception.message}"
             running = false
         }
     }
