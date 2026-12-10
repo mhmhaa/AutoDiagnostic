@@ -1,9 +1,8 @@
 package com.example.autodiagnostic.ml
 
-import java.io.EOFException
+import com.example.autodiagnostic.sensors.AudioInputException
+import com.example.autodiagnostic.sensors.Pcm16Wav
 import java.io.File
-import java.io.IOException
-import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -12,8 +11,6 @@ import kotlin.math.cos
 import kotlin.math.ln
 import kotlin.math.sin
 import kotlin.math.sqrt
-
-internal class AudioInputException(val reason: String, message: String) : IOException(message)
 
 internal object AcousticFrontend {
     const val VERSION = "acoustic-spectrum-v1"
@@ -25,7 +22,6 @@ internal object AcousticFrontend {
     const val CLIP_FRACTION = 0.01
     private const val MIN_CENTERED_RMS = 0.005
     const val FEATURE_COUNT = 56
-    private const val MAX_SOURCE_RATE = 192_000
     private const val RESAMPLE_RADIUS = 16
     private val hann = DoubleArray(FFT_SIZE) { 0.5 - 0.5 * cos(2 * PI * it / (FFT_SIZE - 1)) }
 
@@ -50,6 +46,23 @@ internal object AcousticFrontend {
     }
 
     private fun extractWindow(sampleRate: Int, pcm: ShortArray, bandEdges: IntArray): FloatArray {
+        val samples = checkedSamples(pcm)
+        val normalized = if (sampleRate == SAMPLE_RATE) samples else downsample(samples, sampleRate)
+        return spectralFeatures(normalized, bandEdges)
+    }
+
+    fun rhythmScores(file: File): List<Double> {
+        val (sampleRate, windows) = readWindows(file, seconds = 2)
+        return windows.mapNotNull { window ->
+            try {
+                EngineRhythm.score(checkedSamples(window), sampleRate)
+            } catch (_: AudioInputException) {
+                null
+            }
+        }
+    }
+
+    private fun checkedSamples(pcm: ShortArray): DoubleArray {
         if (pcm.all { it == pcm.first() }) {
             throw AudioInputException("SIGNAL_EMPTY", "В центральном фрагменте нет изменяющегося сигнала.")
         }
@@ -63,60 +76,28 @@ internal object AcousticFrontend {
         if (meanSquare < MIN_CENTERED_RMS * MIN_CENTERED_RMS) {
             throw AudioInputException("SIGNAL_TOO_QUIET", "Уровень звука слишком низкий для анализа.")
         }
-        val normalized = if (sampleRate == SAMPLE_RATE) samples else downsample(samples, sampleRate)
-        return spectralFeatures(normalized, bandEdges)
+        return samples
     }
 
-    private fun readWindows(file: File, quarters: List<Int>): Pair<Int, List<ShortArray>> {
-        if (!file.isFile) throw AudioInputException("SOURCE_FILE_MISSING", "Файл аудиозаписи отсутствует.")
-        try {
-            RandomAccessFile(file, "r").use { wav ->
-                if (wav.readInt() != RIFF) unsupportedFormat()
-                val riffEnd = 8L + wav.readUnsignedIntLE()
-                if (wav.readInt() != WAVE) unsupportedFormat()
-                if (riffEnd !in 12..wav.length()) throw EOFException()
-                var rate: Int? = null
-                while (wav.filePointer + 8 <= riffEnd) {
-                    val chunk = wav.readInt()
-                    val length = wav.readUnsignedIntLE()
-                    val start = wav.filePointer
-                    val end = start + length
-                    if (end > riffEnd) throw EOFException()
-                    if (chunk == FORMAT) {
-                        if (length < 16) throw EOFException()
-                        val codec = wav.readUnsignedShortLE()
-                        val channels = wav.readUnsignedShortLE()
-                        val sampleRate = wav.readUnsignedIntLE()
-                        val bytesPerSecond = wav.readUnsignedIntLE()
-                        val blockLength = wav.readUnsignedShortLE()
-                        val bits = wav.readUnsignedShortLE()
-                        if (codec != 1 || channels != 1 || blockLength != 2 || bits != 16 ||
-                            sampleRate !in SAMPLE_RATE.toLong()..MAX_SOURCE_RATE.toLong() ||
-                            bytesPerSecond != 2 * sampleRate
-                        ) unsupportedFormat()
-                        rate = sampleRate.toInt()
-                    } else if (chunk == DATA) {
-                        val sampleRate = rate ?: throw EOFException()
-                        if (length % 2 != 0L) throw EOFException()
-                        val samples = length / 2
-                        if (samples < sampleRate) {
-                            throw AudioInputException("SIGNAL_QUALITY_INSUFFICIENT", "Нужна запись длиной не менее секунды.")
-                        }
-                        val bytes = ByteArray(2 * sampleRate)
-                        val offsets = quarters.map { (samples - sampleRate) * it / 4 }.distinct()
-                        return sampleRate to offsets.map { offset ->
-                            wav.seek(start + 2 * offset)
-                            wav.readFully(bytes)
-                            val shorts = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            ShortArray(sampleRate).also { shorts.get(it) }
-                        }
-                    }
-                    wav.seek(end + (length and 1L))
-                }
-                throw EOFException()
-            }
-        } catch (_: EOFException) {
-            throw AudioInputException("SOURCE_FILE_CORRUPTED", "WAV повреждён или сохранён не полностью.")
+    private fun readWindows(
+        file: File,
+        quarters: List<Int>? = null,
+        seconds: Int = 1
+    ): Pair<Int, List<ShortArray>> = Pcm16Wav.read(file) { wav, header ->
+        val windowSamples = header.sampleRate * seconds
+        if (header.sampleCount < windowSamples) {
+            val reason = if (seconds == 2) "RHYTHM_RECORDING_TOO_SHORT" else "SIGNAL_QUALITY_INSUFFICIENT"
+            throw AudioInputException(reason, "Запись слишком короткая для анализа.")
+        }
+        val bytes = ByteArray(2 * windowSamples)
+        val room = header.sampleCount - windowSamples
+        val offsets = quarters?.map { room * it / 4 }?.distinct()
+            ?: EngineRhythm.windowOffsets(room, windowSamples)
+        header.sampleRate to offsets.map { offset ->
+            wav.seek(header.dataOffset + 2 * offset)
+            wav.readFully(bytes)
+            val shorts = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            ShortArray(windowSamples).also { shorts.get(it) }
         }
     }
 
@@ -225,18 +206,4 @@ internal object AcousticFrontend {
             size *= 2
         }
     }
-
-    private fun RandomAccessFile.readUnsignedIntLE(): Long =
-        Integer.toUnsignedLong(Integer.reverseBytes(readInt()))
-
-    private fun RandomAccessFile.readUnsignedShortLE(): Int =
-        java.lang.Short.toUnsignedInt(java.lang.Short.reverseBytes(readShort()))
-
-    private fun unsupportedFormat(): Nothing =
-        throw AudioInputException("UNSUPPORTED_AUDIO_FORMAT", "Требуется моно WAV PCM16 с частотой от 16 до 192 кГц.")
-
-    private const val RIFF = 0x52494646
-    private const val WAVE = 0x57415645
-    private const val FORMAT = 0x666d7420
-    private const val DATA = 0x64617461
 }

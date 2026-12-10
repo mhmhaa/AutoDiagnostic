@@ -1,6 +1,7 @@
 package com.example.autodiagnostic.presentation.viewmodel
 
 import android.app.Application
+import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.autodiagnostic.AutoDiagnosticApplication
@@ -10,11 +11,13 @@ import com.example.autodiagnostic.data.local.entity.DiagnosticSessionEntity
 import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
 import com.example.autodiagnostic.domain.model.OperationResult
 import com.example.autodiagnostic.ml.AnalyzeAcousticSession
+import com.example.autodiagnostic.ml.AudioAnalysisMethod
 import com.example.autodiagnostic.presentation.state.OperationState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -29,9 +32,9 @@ data class SessionDetailUiState(
 )
 
 class SessionDetailViewModel(application: Application) : AndroidViewModel(application) {
-    private val app = application as AutoDiagnosticApplication
-    private val repository = app.repository
-    private val signalCapture = app.signalCapture
+    private val localData = (application as AutoDiagnosticApplication).accountData()
+    private val repository = localData.repository
+    private val signalCapture = localData.signalCapture
 
     private val _uiState = MutableStateFlow(SessionDetailUiState())
     val uiState: StateFlow<SessionDetailUiState> = _uiState.asStateFlow()
@@ -45,7 +48,7 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
             try {
-                app.awaitRecordingRecovery()
+                localData.awaitRecordingRecovery()
                 val session = repository.getSession(sessionId)
                 if (session == null) {
                     _uiState.update {
@@ -65,11 +68,12 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
                     )
                 }
 
-                repository.observeAllSessions().collect { sessions ->
-                    val updatedSession = sessions.firstOrNull { it.id == sessionId }
+                combine(repository.observeAllSessions(), repository.observeResultsForSession(sessionId)) { sessions, results ->
+                    sessions.firstOrNull { it.id == sessionId } to results
+                }.collect { (updatedSession, updatedResults) ->
                     _uiState.update { state ->
                         if (updatedSession != null) {
-                            state.copy(session = updatedSession, isLoading = false, error = null)
+                            state.copy(session = updatedSession, results = updatedResults, isLoading = false, error = null)
                         } else {
                             state.copy(isLoading = false, error = "Сеанс не найден")
                         }
@@ -135,7 +139,36 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    fun analyzeAudio() {
+    fun importAudio(uri: Uri) {
+        val state = _uiState.value
+        val session = state.session ?: return
+        if (!AutoDiagnosticRepository.canStartRecording(session) || state.captureOperation == OperationState.InProgress) return
+
+        _uiState.update { it.copy(captureOperation = OperationState.InProgress) }
+        viewModelScope.launch {
+            try {
+                when (val result = localData.importAudio(session.id, uri)) {
+                    is OperationResult.Success -> {
+                        val updated = repository.getSession(session.id)
+                        _uiState.update {
+                            it.copy(session = updated, captureOperation = OperationState.Success("Аудиофайл сохранён."))
+                        }
+                    }
+                    is OperationResult.Failure -> _uiState.update {
+                        it.copy(captureOperation = OperationState.Error(result.message))
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(captureOperation = OperationState.Error("Не удалось сохранить аудиофайл в сеансе."))
+                }
+            }
+        }
+    }
+
+    internal fun analyzeAudio(method: AudioAnalysisMethod) {
         val state = _uiState.value
         val session = state.session ?: return
         if (!AnalyzeAcousticSession.canAnalyze(session) ||
@@ -144,7 +177,7 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(analysisOperation = OperationState.InProgress) }
         viewModelScope.launch {
             try {
-                when (val result = app.analyzeAcousticSession.run(session.id)) {
+                when (val result = localData.analyzeAcousticSession.run(session.id, method)) {
                     is OperationResult.Success -> {
                         val results = repository.getResultsForSession(session.id)
                         _uiState.update {

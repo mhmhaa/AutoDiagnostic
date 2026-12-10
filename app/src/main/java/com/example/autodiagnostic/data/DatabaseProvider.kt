@@ -6,18 +6,17 @@ import com.example.autodiagnostic.data.local.AutoDiagnosticDatabase
 import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
 
 object DatabaseProvider {
-    @Volatile
-    private var database: AutoDiagnosticDatabase? = null
+    private val databases = mutableMapOf<String, AutoDiagnosticDatabase>()
 
-    fun database(context: Context): AutoDiagnosticDatabase {
-        return database ?: synchronized(this) {
-            database ?: Room.databaseBuilder(
+    @Synchronized
+    fun database(context: Context, accountId: String? = null): AutoDiagnosticDatabase {
+        val name = accountId?.let { "account_$it.db" } ?: AutoDiagnosticDatabase.DATABASE_NAME
+        return databases.getOrPut(name) {
+            Room.databaseBuilder(
                 context.applicationContext,
                 AutoDiagnosticDatabase::class.java,
-                AutoDiagnosticDatabase.DATABASE_NAME
-            ).build().also { createdDatabase ->
-                database = createdDatabase
-            }
+                name
+            ).build()
         }
     }
 

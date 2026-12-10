@@ -13,12 +13,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.autodiagnostic.presentation.ui.cars.CarEditorScreen
+import com.example.autodiagnostic.AutoDiagnosticApplication
+import com.example.autodiagnostic.presentation.ui.account.AccountScreen
 import com.example.autodiagnostic.presentation.ui.cars.CarsScreen
 import com.example.autodiagnostic.presentation.ui.create_session.CreateSessionScreen
 import com.example.autodiagnostic.presentation.ui.home.DashboardNavigation
@@ -29,7 +32,11 @@ import com.example.autodiagnostic.presentation.ui.session_detail.SessionDetailSc
 import com.example.autodiagnostic.presentation.ui.sessions.SessionsScreen
 
 @Composable
-fun AppNavHost(navController: NavHostController = rememberNavController()) {
+fun AppNavHost(
+    navController: NavHostController = rememberNavController(),
+    restoreProfile: Boolean = false,
+    onProfileVisible: (Boolean) -> Unit = {}
+) {
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route ?: AppRoutes.HOME
     val tab = when (currentRoute) {
@@ -40,6 +47,19 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
     }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var scrollHome by rememberSaveable { mutableIntStateOf(0) }
+    val app = LocalContext.current.applicationContext as AutoDiagnosticApplication
+
+    fun openProfile() {
+        onProfileVisible(true)
+        navController.navigate(AppRoutes.ACCOUNT) { launchSingleTop = true }
+    }
+
+    LaunchedEffect(navController) {
+        if (restoreProfile && navController.currentDestination?.route != AppRoutes.ACCOUNT) openProfile()
+    }
+    LaunchedEffect(backStack) {
+        backStack?.let { onProfileVisible(it.destination.route == AppRoutes.ACCOUNT) }
+    }
 
     fun openTab(route: String) {
         if (route == currentRoute) {
@@ -81,9 +101,21 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
                     onOpenSession = { navController.navigate(AppRoutes.sessionDetail(it)) },
                     onCreateSession = { navController.navigate(AppRoutes.CREATE_SESSION) },
                     onViewCar = { navController.navigate(AppRoutes.editCar(it)) },
+                    onOpenAccount = ::openProfile,
                     onAddCar = { navController.navigate(AppRoutes.NEW_CAR) },
                     onMore = { showSettings = true },
                     scrollRequest = scrollHome
+                )
+            }
+            composable(AppRoutes.ACCOUNT) {
+                AccountScreen(
+                    app = app,
+                    onBack = back,
+                    onAddCar = { navController.navigate(AppRoutes.NEW_CAR) },
+                    onOpenCar = { navController.navigate(AppRoutes.editCar(it)) },
+                    onOpenCars = { openTab(AppRoutes.CARS) },
+                    onOpenSession = { navController.navigate(AppRoutes.sessionDetail(it)) },
+                    onOpenHistory = { openTab(AppRoutes.SESSIONS) }
                 )
             }
             composable(AppRoutes.CARS) {
@@ -134,5 +166,11 @@ fun AppNavHost(navController: NavHostController = rememberNavController()) {
             }
         }
     }
-    if (showSettings) DashboardSettings { showSettings = false }
+    if (showSettings) DashboardSettings(
+        onDismiss = { showSettings = false },
+        onOpenAccount = {
+            showSettings = false
+            openProfile()
+        }
+    )
 }

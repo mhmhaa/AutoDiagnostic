@@ -19,10 +19,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.autodiagnostic.data.local.entity.DiagnosticResultEntity
+import com.example.autodiagnostic.domain.model.POLZA_PIPELINE
+import com.example.autodiagnostic.ml.PolzaDiagnosis
 import com.example.autodiagnostic.presentation.ui.components.DiagnosticDetail
 import com.example.autodiagnostic.presentation.ui.components.DiagnosticPanel
 import com.example.autodiagnostic.presentation.ui.components.DiagnosticTitle
 import com.example.autodiagnostic.presentation.ui.components.resultStatus
+import java.text.NumberFormat
 
 @Composable
 internal fun DiagnosticResultPanel(result: DiagnosticResultEntity, refreshing: Boolean) {
@@ -31,8 +34,10 @@ internal fun DiagnosticResultPanel(result: DiagnosticResultEntity, refreshing: B
     val symbol = diagnosticSymbol(classId)
     val title = result.className.takeIf { completed } ?: resultStatus(result.status)
     val advice = diagnosticAdvice(classId)
+    val polza = result.pipelineVersion == POLZA_PIPELINE
     val summary = when {
         refreshing -> "Предыдущая оценка · идёт анализ"
+        polza -> "Результат сторонней проверки"
         classId == "healthy" -> "Результат по звуку"
         completed -> "Предположение по звуку"
         else -> null
@@ -59,6 +64,13 @@ internal fun DiagnosticResultPanel(result: DiagnosticResultEntity, refreshing: B
             }
         }
 
+        result.confidence?.let {
+            DiagnosticDetail("Уверенность нейросети · ${NumberFormat.getPercentInstance().format(it)}")
+            DiagnosticDetail("Процент отражает уверенность модели в выбранном классе. Вероятность реальной неисправности не измерена.")
+        }
+        if (polza && result.qualityStatus == "audio_checks_passed") {
+            DiagnosticDetail(result.warning)
+        }
         Text(advice?.nextStep ?: nextStepFor(result, classId), style = MaterialTheme.typography.bodyLarge)
         if (advice != null) {
             Column(
@@ -75,6 +87,10 @@ internal fun DiagnosticResultPanel(result: DiagnosticResultEntity, refreshing: B
 }
 
 private fun nextStepFor(result: DiagnosticResultEntity, classId: String?): String = when {
+    result.reasonCode == "RHYTHM_CUE_UNVALIDATED" ->
+        "По ритму пока нельзя оценить вероятность пропуска воспламенения. Переключись на «Нейросеть» для отдельной оценки."
+    result.reasonCode == "RHYTHM_RECORDING_TOO_SHORT" || result.reasonCode == "RHYTHM_NO_VALID_WINDOWS" ->
+        "Запиши несколько секунд холостого хода без перегрузки микрофона и постороннего шума."
     classId == "healthy" -> "Если необычный шум сохраняется или на панели горит предупреждение, обратись в сервис."
     result.status == "insufficient_data" -> when (result.reasonCode) {
         "SIGNAL_TOO_QUIET" -> "Запиши звук заново в более тихом месте, держа телефон неподвижно на безопасном расстоянии."
@@ -98,12 +114,12 @@ internal fun ResultTechnicalDetails(result: DiagnosticResultEntity) {
     }
     DiagnosticDetail(quality)
     result.reasonCode?.let { DiagnosticDetail(resultExplanation(it)) }
-    result.confidence?.let { DiagnosticDetail("Оценка модели: ${"%.3f".format(it)} из 1") }
-    result.modelVersion?.let { DiagnosticDetail("Модель · $it") }
+    val model = if (result.pipelineVersion == POLZA_PIPELINE) result.modelId else result.modelVersion
+    model?.let { DiagnosticDetail("Модель · $it") }
     result.pipelineVersion?.let { DiagnosticDetail("Обработка · $it") }
     if (result.warning.isNotBlank()) {
         DiagnosticTitle("Ограничения оценки")
-        DiagnosticDetail(result.warning)
+        DiagnosticDetail(if (result.pipelineVersion == POLZA_PIPELINE) PolzaDiagnosis.WARNING else result.warning)
     }
 }
 
@@ -116,6 +132,10 @@ private fun resultExplanation(reason: String): String = when (reason) {
     "SIGNAL_EMPTY" -> "В проверяемом звуке нет изменяющегося сигнала."
     "SIGNAL_TOO_QUIET" -> "Уровень звука слишком низкий для анализа."
     "SIGNAL_QUALITY_INSUFFICIENT" -> "Запись короче секунды или перегружена."
+    "RHYTHM_RECORDING_TOO_SHORT" -> "Для проверки ритма нужно хотя бы две секунды звука."
+    "RHYTHM_NO_VALID_WINDOWS" -> "Ни один двухсекундный фрагмент не прошёл проверку качества."
+    "RHYTHM_CUE_UNVALIDATED" -> "Ритм измерен. Признак пока не подтверждён для диагностики."
+    "POLZA_NOT_ENOUGH_WINDOWS" -> "Для сторонней проверки нужны хотя бы два пригодных фрагмента записи."
     "MODEL_NOT_FOUND" -> "В приложении отсутствуют файл модели или манифест."
     "MODEL_VERSION_INCOMPATIBLE" -> "Модель несовместима с приложением или устройством."
     "PREPROCESSING_FAILED" -> "Не удалось подготовить вход модели."

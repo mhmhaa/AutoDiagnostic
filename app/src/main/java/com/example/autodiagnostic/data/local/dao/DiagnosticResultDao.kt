@@ -5,7 +5,10 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.example.autodiagnostic.data.local.entity.DiagnosticResultEntity
+import com.example.autodiagnostic.domain.model.EXPERIMENTAL_RHYTHM_PIPELINE
+import com.example.autodiagnostic.domain.model.POLZA_PIPELINE
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -15,6 +18,12 @@ interface DiagnosticResultDao {
 
     @Update
     suspend fun update(result: DiagnosticResultEntity): Int
+
+    @Upsert
+    suspend fun upsertAll(results: List<DiagnosticResultEntity>)
+
+    @Query("SELECT * FROM diagnostic_results")
+    suspend fun getAll(): List<DiagnosticResultEntity>
 
     @Query("SELECT * FROM diagnostic_results WHERE id = :id")
     suspend fun getById(id: String): DiagnosticResultEntity?
@@ -29,7 +38,11 @@ interface DiagnosticResultDao {
         """SELECT result.* FROM diagnostic_sessions AS session
            JOIN diagnostic_results AS result ON result.id = (
                SELECT id FROM diagnostic_results WHERE session_id = session.id
-               ORDER BY created_at_utc DESC, rowid DESC LIMIT 1
+               ORDER BY CASE pipeline_version
+                            WHEN '$EXPERIMENTAL_RHYTHM_PIPELINE' THEN 2
+                            WHEN '$POLZA_PIPELINE' THEN 1
+                            ELSE 0 END,
+                        created_at_utc DESC, rowid DESC LIMIT 1
            )"""
     )
     fun observeLatestResults(): Flow<List<DiagnosticResultEntity>>
