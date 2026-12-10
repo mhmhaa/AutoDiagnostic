@@ -189,8 +189,8 @@ internal class AudioRecorder(
             AudioCaptureInfo(
                 sampleRateHz = actualSampleRate,
                 channelCount = CHANNEL_COUNT,
-                encoding = ENCODING_PCM_S16LE,
-                container = CONTAINER_WAV,
+                encoding = Pcm16Wav.ENCODING,
+                container = Pcm16Wav.CONTAINER,
                 bitsPerSample = BITS_PER_SAMPLE,
                 startElapsedRealtimeNanos = startElapsedRealtimeNanos,
                 bufferSizeBytes = bufferSize,
@@ -247,8 +247,8 @@ internal class AudioRecorder(
         val result = AudioCaptureResult(
             sampleRateHz = sampleRateHz,
             channelCount = CHANNEL_COUNT,
-            encoding = ENCODING_PCM_S16LE,
-            container = CONTAINER_WAV,
+            encoding = Pcm16Wav.ENCODING,
+            container = Pcm16Wav.CONTAINER,
             bitsPerSample = BITS_PER_SAMPLE,
             startElapsedRealtimeNanos = startElapsedRealtimeNanos,
             endElapsedRealtimeNanos = endElapsedRealtimeNanos,
@@ -315,8 +315,6 @@ internal class AudioRecorder(
         const val CHANNEL_COUNT = 1
         const val BITS_PER_SAMPLE = 16
         const val BYTES_PER_SAMPLE = 2
-        const val ENCODING_PCM_S16LE = "pcm_s16le"
-        const val CONTAINER_WAV = "wav"
         const val MIN_CAPTURE_BUFFER_BYTES = 4096
         const val STOP_TIMEOUT_MS = 1_000L
         const val NANOS_PER_MILLI = 1_000_000L

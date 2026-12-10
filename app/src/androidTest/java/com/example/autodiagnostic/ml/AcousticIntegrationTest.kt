@@ -1,13 +1,20 @@
 package com.example.autodiagnostic.ml
 
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
 import android.util.Log
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.room.Room
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso
@@ -19,7 +26,10 @@ import com.example.autodiagnostic.data.local.AutoDiagnosticDatabase
 import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
 import com.example.autodiagnostic.domain.model.ModelInput
 import com.example.autodiagnostic.domain.model.OperationResult
+import com.example.autodiagnostic.domain.model.POLZA_PIPELINE
 import com.example.autodiagnostic.sensors.WavWriter
+import com.example.autodiagnostic.sensors.AudioInputException
+import com.example.autodiagnostic.sensors.AndroidSignalCapture
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +45,9 @@ import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
+import java.text.NumberFormat
 import java.time.Instant
+import java.util.UUID
 import kotlin.math.abs
 
 @RunWith(AndroidJUnit4::class)
@@ -232,6 +244,99 @@ class AcousticIntegrationTest {
     }
 
     @Test
+    fun importedDocumentIsValidatedAndRemainsUsableWithoutItsSource() = runBlocking {
+        assumeTrue(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q)
+        val expected = reference().getJSONObject(0)
+        val source = fixtures.open(expected.getString("wav")).use { it.readBytes() }
+        val db = Room.inMemoryDatabaseBuilder(app, AutoDiagnosticDatabase::class.java).build()
+        val repository = AutoDiagnosticRepository(db)
+        val carId = repository.addCar("CarDiagnostics", "Импорт")
+        val sessionId = repository.createSession(carId)
+        val sessionDir = File(app.filesDir, "sessions/$sessionId")
+        val resolver = app.contentResolver
+        val downloads = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = checkNotNull(resolver.insert(downloads, ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "CarDiagnostics-import-$sessionId.wav")
+            put(MediaStore.MediaColumns.MIME_TYPE, "audio/wav")
+        }))
+        try {
+            val capture = AndroidSignalCapture(app, repository)
+            checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(source.copyOf(12)) }
+            val bad = capture.importAudio(sessionId, uri) as OperationResult.Failure
+            assertEquals("SOURCE_FILE_CORRUPTED", bad.reasonCode)
+            assertTrue(AutoDiagnosticRepository.canStartRecording(checkNotNull(repository.getSession(sessionId))))
+            assertTrue(!sessionDir.exists())
+
+            checkNotNull(resolver.openOutputStream(uri, "wt")).use { it.write(source) }
+            assertTrue(capture.importAudio(sessionId, uri) is OperationResult.Success)
+            assertTrue(capture.importAudio(sessionId, uri) is OperationResult.Failure)
+            val saved = checkNotNull(repository.getSession(sessionId))
+            val localAudio = File(checkNotNull(saved.audioFilePath))
+            assertEquals("recorded", saved.status)
+            assertNull(saved.accelerometerFilePath)
+            assertNull(saved.gyroscopeFilePath)
+            assertTrue(checkNotNull(saved.durationMs) > 0L)
+            val metadata = JSONObject(File(checkNotNull(saved.metadataFilePath)).readText())
+            assertTrue(metadata.isNull("accelerometer"))
+            assertTrue(metadata.isNull("gyroscope"))
+            assertTrue(metadata.getJSONObject("audio").isNull("start_elapsed_realtime_nanos"))
+            assertEquals(saved.durationMs, metadata.getJSONObject("audio").getLong("duration_ms"))
+
+            resolver.delete(uri, null, null)
+            assertTrue(source.contentEquals(localAudio.readBytes()))
+            val model = LiteRtAcousticModel(app.assets)
+            val analyze = AnalyzeAcousticSession(repository, model, app.filesDir)
+            val id = (analyze.run(sessionId) as OperationResult.Success).value
+            val result = checkNotNull(repository.getResult(id))
+            assertEquals(sessionClassId(expected, model), result.classId)
+            assertEquals(sessionConfidence(expected, model), checkNotNull(result.confidence), 1e-5)
+        } finally {
+            resolver.delete(uri, null, null)
+            sessionDir.deleteRecursively()
+            db.close()
+        }
+    }
+
+    @Test
+    fun polzaSavesSeparateUnknownResultForARealWav() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("polza_fixture") == "true")
+        val application = app.applicationContext as AutoDiagnosticApplication
+        val accounts = application.accounts
+        assumeTrue(accounts.api.baseUrl == "http://127.0.0.1:8766")
+        assumeTrue(accounts.session.value == null)
+        val expected = reference().getJSONObject(0)
+        val wav = File.createTempFile("polza-test-", ".wav", app.filesDir)
+        val db = Room.inMemoryDatabaseBuilder(app, AutoDiagnosticDatabase::class.java).build()
+        try {
+            copyFixture(expected.getString("wav"), wav)
+            accounts.signIn("polza_${UUID.randomUUID().toString().take(8)}", UUID.randomUUID().toString(), true)
+            val account = checkNotNull(accounts.session.value)
+            val repository = AutoDiagnosticRepository(db)
+            val car = repository.addCar("CarDiagnostics", "Polza")
+            val session = repository.createSession(
+                car, status = AutoDiagnosticRepository.SESSION_STATUS_RECORDED, audioFilePath = wav.path
+            )
+            val analyzer = AnalyzeAcousticSession(
+                repository, LiteRtAcousticModel(app.assets), app.filesDir, PolzaDiagnosis(accounts, account.id)
+            )
+            val localId = (analyzer.run(session) as OperationResult.Success).value
+            val cloudId = (analyzer.run(session, AudioAnalysisMethod.POLZA) as OperationResult.Success).value
+            val cloud = checkNotNull(repository.getResult(cloudId))
+            assertEquals(POLZA_PIPELINE, cloud.pipelineVersion)
+            assertEquals("unknown", cloud.status)
+            assertNull(cloud.confidence)
+            assertEquals("test/polza-fixture", cloud.modelId)
+            assertEquals("Тестовый ответ API.", cloud.warning)
+            assertEquals(2, repository.getResultsForSession(session).size)
+            assertNotNull(repository.getResult(localId)?.classId)
+        } finally {
+            accounts.signOut()
+            wav.delete()
+            db.close()
+        }
+    }
+
+    @Test
     fun realInferenceIsReachableFromSessionScreen() = runBlocking {
         val cases = reference()
         val model = LiteRtAcousticModel(app.assets)
@@ -264,6 +369,29 @@ class AcousticIntegrationTest {
                 val savedSession = hasText("KweriMoto ${wav.nameWithoutExtension}") and hasText("Запись сохранена")
                 compose.waitUntil(10_000) { compose.onAllNodes(savedSession).fetchSemanticsNodes().isNotEmpty() }
                 compose.onNode(savedSession).performClick()
+                val seekBar = compose.onNodeWithContentDescription("Перемотка записи")
+                seekBar.performScrollTo().assertIsDisplayed()
+                compose.waitUntil(8_000) {
+                    seekBar.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].range.endInclusive > 1f
+                }
+                val initial = seekBar.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo]
+                assertEquals(0f, initial.current, 0f)
+                compose.onNodeWithContentDescription("Прослушать запись").performScrollTo().performClick()
+                awaitText("Воспроизводится").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithContentDescription("Приостановить").performScrollTo().performClick()
+                awaitText("На паузе").assertIsDisplayed()
+                val target = initial.range.endInclusive * 0.6f
+                seekBar.performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(target) }
+                compose.waitUntil(8_000) {
+                    abs(seekBar.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current - target) < 2f
+                }
+                awaitText("На паузе").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithContentDescription("Продолжить прослушивание").performScrollTo().performClick()
+                awaitText("Воспроизводится").assertIsDisplayed()
+                compose.waitUntil(3_000) {
+                    seekBar.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current > target + 50
+                }
+                compose.onNodeWithContentDescription("Приостановить").performScrollTo().performClick()
                 awaitText("Анализировать звук").performScrollTo().performClick()
                 awaitText("Что делать").assertIsDisplayed()
                 compose.onNodeWithText("Открыть последний результат").assertDoesNotExist()
@@ -283,6 +411,29 @@ class AcousticIntegrationTest {
                 val saved = repository.getResultsForSession(savedSessionId).single()
                 assertEquals(sessionClassId(expected, model), saved.classId)
                 assertEquals(sessionConfidence(expected, model), checkNotNull(saved.confidence), 1e-5)
+                val percent = NumberFormat.getPercentInstance().format(checkNotNull(saved.confidence))
+                awaitText("Уверенность нейросети · $percent").performScrollTo().assertIsDisplayed()
+
+                awaitText("Анализ ритма").performScrollTo().performClick()
+                awaitText("Анализировать звук").performScrollTo().performClick()
+                compose.waitUntil(10_000) {
+                    compose.onAllNodesWithText("Повторить анализ").fetchSemanticsNodes().isNotEmpty()
+                }
+                val rhythm = repository.getResultsForSession(savedSessionId)
+                    .single { it.pipelineVersion == EngineRhythm.PIPELINE }
+                assertEquals("unknown", rhythm.status)
+                assertEquals("RHYTHM_CUE_UNVALIDATED", rhythm.reasonCode)
+                assertNull(rhythm.classId)
+                assertNull(rhythm.confidence)
+                assertTrue(rhythm.warning.contains("Спектральный индекс"))
+                compose.onNodeWithText("Уверенность нейросети", substring = true).assertDoesNotExist()
+                awaitText("Polza.ai").performScrollTo().performClick()
+                if (exercisesExhaustLeak) {
+                    awaitText("Анализировать через Polza.ai").performScrollTo().performClick()
+                    awaitText("Войди в профиль, чтобы использовать Polza.ai.").performScrollTo().assertIsDisplayed()
+                }
+                awaitText("Нейросеть").performScrollTo().performClick()
+                awaitText("Уверенность нейросети · $percent").performScrollTo().assertIsDisplayed()
                 if (exercisesExhaustLeak) {
                     Espresso.pressBack()
                     val fault = hasText("Возможная утечка выхлопа")
@@ -292,6 +443,8 @@ class AcousticIntegrationTest {
 
                     // This test owns the recording. A real retry on an unreadable WAV must clear the old label.
                     wav.writeBytes(wav.readBytes().copyOf(12))
+                    compose.onNodeWithContentDescription("Прослушать запись").performScrollTo().performClick()
+                    awaitText("Не удалось воспроизвести сохранённую запись.").performScrollTo().assertIsDisplayed()
                     awaitText("Повторить анализ").performScrollTo().performClick()
                     awaitText("Недостаточно данных").assertIsDisplayed()
                     Espresso.pressBack()

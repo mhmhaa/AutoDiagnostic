@@ -30,9 +30,10 @@ internal data class HomeUiState(
 internal class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AutoDiagnosticApplication
     private val repository = app.repository
+    private val appearance = app.vehicleAppearance
 
     val uiState = combine(repository.observeCars(), repository.observeAllSessions(),
-        app.vehicleAppearance.activeCarId, app.vehicleAppearance.appearances
+        appearance.activeCarId, appearance.appearances
     ) { cars, sessions, activeId, appearances ->
         val ordered = cars.sortedBy { it.createdAtUtc }
         val car = ordered.firstOrNull { it.id == activeId } ?: ordered.firstOrNull()
@@ -45,5 +46,5 @@ internal class HomeViewModel(application: Application) : AndroidViewModel(applic
             .onStart { emit(state) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 
-    fun selectCar(id: String) = app.vehicleAppearance.select(id)
+    fun selectCar(id: String) = appearance.select(id)
 }

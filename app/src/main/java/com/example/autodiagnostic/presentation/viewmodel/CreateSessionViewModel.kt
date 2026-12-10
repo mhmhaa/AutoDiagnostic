@@ -23,13 +23,14 @@ data class CreateSessionUiState(
 class CreateSessionViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AutoDiagnosticApplication
     private val repository = app.repository
+    private val appearance = app.vehicleAppearance
 
     private val _uiState = MutableStateFlow(CreateSessionUiState())
     val uiState: StateFlow<CreateSessionUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            combine(repository.observeCars(), app.vehicleAppearance.activeCarId) { cars, activeId ->
+            combine(repository.observeCars(), appearance.activeCarId) { cars, activeId ->
                 cars to activeId
             }.collect { (cars, activeId) ->
                 _uiState.update { state ->

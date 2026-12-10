@@ -45,7 +45,7 @@ internal class LiteRtAcousticModel(private val assets: AssetManager) : Diagnosti
 
     fun predictWindows(windows: List<FloatArray>): OperationResult<ModelOutput> =
         try {
-            val distributions = logitsForWindows(windows).map(::probabilities)
+            val distributions = windowDistributions(windows)
             val average = DoubleArray(manifest.classes.size) { index ->
                 distributions.sumOf { it[index] } / distributions.size
             }
@@ -57,6 +57,11 @@ internal class LiteRtAcousticModel(private val assets: AssetManager) : Diagnosti
         }
 
     fun logits(features: FloatArray): FloatArray = logitsForWindows(listOf(features)).single()
+
+    fun windowDistributions(windows: List<FloatArray>): List<DoubleArray> =
+        logitsForWindows(windows).map(::probabilities)
+
+    fun className(classId: String?): String? = CLASS_NAMES[classId]
 
     private fun logitsForWindows(windows: List<FloatArray>): List<FloatArray> {
         val settings = manifest

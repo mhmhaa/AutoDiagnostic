@@ -13,7 +13,7 @@ internal data class AudioSessionMetadata(
     val bitsPerSample: Int,
     val durationMs: Long,
     val sampleCount: Long,
-    val startElapsedRealtimeNanos: Long,
+    val startElapsedRealtimeNanos: Long?,
     val complete: Boolean
 )
 
@@ -95,7 +95,7 @@ internal object SessionMetadataJson {
             .put("bits_per_sample", audio.bitsPerSample)
             .put("duration_ms", audio.durationMs)
             .put("sample_count", audio.sampleCount)
-            .put("start_elapsed_realtime_nanos", audio.startElapsedRealtimeNanos)
+            .put("start_elapsed_realtime_nanos", audio.startElapsedRealtimeNanos ?: JSONObject.NULL)
             .put("complete", audio.complete)
     }
 

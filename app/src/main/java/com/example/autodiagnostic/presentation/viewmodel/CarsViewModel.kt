@@ -34,10 +34,11 @@ internal data class CarDraft(
 internal class CarsViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as AutoDiagnosticApplication
     private val repository = app.repository
+    private val appearance = app.vehicleAppearance
     private val operation = MutableStateFlow<OperationState>(OperationState.Idle)
     val editorOperation = operation.asStateFlow()
 
-    val uiState = combine(repository.observeCars(), app.vehicleAppearance.appearances) { cars, appearances ->
+    val uiState = combine(repository.observeCars(), appearance.appearances) { cars, appearances ->
         CarsUiState(false, cars, appearances)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CarsUiState())
 
@@ -75,8 +76,8 @@ internal class CarsViewModel(application: Application) : AndroidViewModel(applic
                     check(updated) { "Автомобиль больше не найден." }
                     car.id
                 }
-                app.vehicleAppearance.save(id, draft.appearance)
-                if (car == null) app.vehicleAppearance.select(id)
+                appearance.save(id, draft.appearance)
+                if (car == null) appearance.select(id)
                 operation.value = OperationState.Success("Автомобиль сохранён")
                 onSaved()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {

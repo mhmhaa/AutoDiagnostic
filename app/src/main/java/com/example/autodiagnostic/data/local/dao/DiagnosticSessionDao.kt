@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.example.autodiagnostic.data.local.entity.DiagnosticSessionEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -15,6 +16,9 @@ interface DiagnosticSessionDao {
 
     @Update
     suspend fun update(session: DiagnosticSessionEntity): Int
+
+    @Upsert
+    suspend fun upsertAll(sessions: List<DiagnosticSessionEntity>)
 
     @Query("SELECT * FROM diagnostic_sessions WHERE id = :id")
     suspend fun getById(id: String): DiagnosticSessionEntity?

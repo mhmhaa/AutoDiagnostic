@@ -9,6 +9,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     compileSdk {
         version = release(37)
@@ -22,6 +23,9 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        val accountApi = providers.gradleProperty("accountApiUrl").orElse("").get()
+        require(accountApi.matches(Regex("[a-zA-Z0-9:/._-]*"))) { "Invalid accountApiUrl" }
+        buildConfigField("String", "ACCOUNT_API_URL", "\"$accountApi\"")
     }
 
     buildTypes {

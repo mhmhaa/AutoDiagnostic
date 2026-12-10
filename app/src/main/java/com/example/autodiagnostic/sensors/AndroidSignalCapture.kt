@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
+import android.net.Uri
 import android.os.Build
 import android.os.SystemClock
 import androidx.core.content.ContextCompat
@@ -36,6 +37,10 @@ class AndroidSignalCapture(
 
     private val lock = Any()
     private val operationMutex = Mutex()
+    private val importer = ImportSessionAudio(appContext, repository)
+
+    internal suspend fun importAudio(sessionId: String, uri: Uri): OperationResult<Unit> =
+        withContext(Dispatchers.IO) { operationMutex.withLock { importer.run(sessionId, uri) } }
 
     @Volatile
     private var activeSessionId: String? = null

@@ -18,8 +18,10 @@ internal enum class VehiclePaint(val label: String, val rgb: Long) {
 
 internal data class VehicleAppearance(val body: VehicleBody? = null, val paint: VehiclePaint = VehiclePaint.BLUE)
 
-internal class VehicleAppearanceStore(context: Context) {
-    private val preferences = context.getSharedPreferences("vehicle_appearance", Context.MODE_PRIVATE)
+internal class VehicleAppearanceStore(context: Context, accountId: String? = null) {
+    private val preferences = context.getSharedPreferences(
+        accountId?.let { "vehicle_appearance_$it" } ?: "vehicle_appearance", Context.MODE_PRIVATE
+    )
     private val all = MutableStateFlow(
         preferences.all.keys.filter { it.startsWith(BODY) || it.startsWith(PAINT) }
             .map { it.substringAfter('/') }.distinct().associateWith(::read)
@@ -32,6 +34,11 @@ internal class VehicleAppearanceStore(context: Context) {
         preferences.edit().putString(BODY + id, appearance.body?.name)
             .putString(PAINT + id, appearance.paint.name).apply()
         all.update { it + (id to appearance) }
+    }
+
+    fun clear(id: String) {
+        preferences.edit().remove(BODY + id).remove(PAINT + id).apply()
+        all.update { it - id }
     }
 
     fun select(id: String) {

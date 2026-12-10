@@ -100,6 +100,7 @@ internal fun HomeScreen(
     onCreateSession: () -> Unit,
     onViewCar: (String) -> Unit,
     onAddCar: () -> Unit,
+    onOpenAccount: () -> Unit,
     onMore: () -> Unit,
     scrollRequest: Int,
     viewModel: HomeViewModel = viewModel()
@@ -122,7 +123,7 @@ internal fun HomeScreen(
                     .padding(horizontal = 22.dp).padding(top = if (compact) 20.dp else 30.dp, bottom = 10.dp)
             ) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    RoundAction(DashboardGlyph.Person, "Открыть гараж", onOpenCars)
+                    RoundAction(DashboardGlyph.Person, "Открыть профиль", onOpenAccount)
                     RoundAction(DashboardGlyph.Settings, "Настройки", onMore)
                 }
                 Spacer(Modifier.height(if (compact) 18.dp else 22.dp))
@@ -168,7 +169,7 @@ internal fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DashboardSettings(onDismiss: () -> Unit) {
+internal fun DashboardSettings(onDismiss: () -> Unit, onOpenAccount: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -178,6 +179,15 @@ internal fun DashboardSettings(onDismiss: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp)) {
             Text("Настройки", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Ink)
             Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button) { onOpenAccount() }.padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Аккаунт и синхронизация", fontSize = 16.sp, color = Ink)
+                DashboardIcon(DashboardGlyph.Arrow, Blue, 20.dp)
+            }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
                     .clickable(role = Role.Button) {
@@ -193,7 +203,7 @@ internal fun DashboardSettings(onDismiss: () -> Unit) {
                 DashboardIcon(DashboardGlyph.Arrow, Blue, 20.dp)
             }
             HorizontalDivider(color = Badge)
-            Text("Записи и результаты хранятся на устройстве.", Modifier.padding(top = 15.dp),
+            Text("Аудиозаписи хранятся на этом устройстве.", Modifier.padding(top = 15.dp),
                 fontSize = 14.sp, color = Muted)
         }
     }

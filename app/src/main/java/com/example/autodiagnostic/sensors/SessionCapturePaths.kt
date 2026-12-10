@@ -52,12 +52,15 @@ internal object SessionCapturePathsFactory {
             throw IOException("Failed to create sensors directory: ${sensorsDirectory.absolutePath}")
         }
 
-        return SessionCapturePaths(
+        return forDirectory(sessionDirectory)
+    }
+
+    fun forDirectory(sessionDirectory: File): SessionCapturePaths =
+        SessionCapturePaths(
             sessionDirectory = sessionDirectory,
-            audioFile = File(audioDirectory, "original_audio.wav"),
-            accelerometerFile = File(sensorsDirectory, "accelerometer.csv"),
-            gyroscopeFile = File(sensorsDirectory, "gyroscope.csv"),
+            audioFile = File(sessionDirectory, "audio/original_audio.wav"),
+            accelerometerFile = File(sessionDirectory, "sensors/accelerometer.csv"),
+            gyroscopeFile = File(sessionDirectory, "sensors/gyroscope.csv"),
             metadataFile = File(sessionDirectory, "session_metadata.json")
         )
-    }
 }

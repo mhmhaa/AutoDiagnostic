@@ -1,6 +1,12 @@
 package com.example.autodiagnostic.data.repository
 
 import androidx.room.withTransaction
+import com.example.autodiagnostic.data.VehicleAppearance
+import com.example.autodiagnostic.data.account.HistorySnapshot
+import com.example.autodiagnostic.data.account.car
+import com.example.autodiagnostic.data.account.historyRow
+import com.example.autodiagnostic.data.account.result
+import com.example.autodiagnostic.data.account.session
 import com.example.autodiagnostic.data.local.AutoDiagnosticDatabase
 import com.example.autodiagnostic.data.local.entity.CarEntity
 import com.example.autodiagnostic.data.local.entity.DiagnosticResultEntity
@@ -162,6 +168,46 @@ class AutoDiagnosticRepository(
 
     internal suspend fun recoverInterruptedRecordings(): Int =
         sessionDao.markInterruptedRecordings(SESSION_STATUS_RECORDING, SESSION_STATUS_INCOMPLETE)
+
+    internal suspend fun history(appearances: Map<String, VehicleAppearance>): HistorySnapshot? = database.withTransaction {
+        historyForSessions(sessionDao.getAll(), appearances)
+    }
+
+    internal suspend fun applyHistory(
+        before: HistorySnapshot,
+        incoming: HistorySnapshot,
+        appearances: Map<String, VehicleAppearance>,
+        localAudioSources: Map<String, DiagnosticSessionEntity> = emptyMap()
+    ): Boolean = database.withTransaction {
+        val sessions = sessionDao.getAll()
+        if (historyForSessions(sessions, appearances) != before) return@withTransaction false
+
+        val existing = sessions.associateBy { it.id }
+        fun <T> changed(old: Map<String, T>, next: Map<String, T>) = next.filter { (id, value) -> old[id] != value }
+        carDao.upsertAll(changed(before.cars, incoming.cars).values.map { it.car() })
+        val sessionsToSave = changed(before.sessions, incoming.sessions) +
+            incoming.sessions.filterKeys { it in localAudioSources && existing[it]?.audioFilePath == null }
+        sessionDao.upsertAll(sessionsToSave.map { (id, row) ->
+            row.session(existing[id]?.takeIf { it.audioFilePath != null } ?: localAudioSources[id] ?: existing[id])
+        })
+        resultDao.upsertAll(changed(before.results, incoming.results).values.map { it.result() })
+        for (id in before.results.keys - incoming.results.keys) resultDao.deleteById(id)
+        for (id in before.sessions.keys - incoming.sessions.keys) sessionDao.deleteById(id)
+        for (id in before.cars.keys - incoming.cars.keys) carDao.deleteById(id)
+        true
+    }
+
+    private suspend fun historyForSessions(
+        sessions: List<DiagnosticSessionEntity>,
+        appearances: Map<String, VehicleAppearance>
+    ): HistorySnapshot? {
+        if (sessions.any { it.status == SESSION_STATUS_RECORDING }) return null
+        return HistorySnapshot(
+            cars = carDao.getAll().associate { it.id to it.historyRow(appearances[it.id]) },
+            sessions = sessions.associate { it.id to it.historyRow() },
+            results = resultDao.getAll().associate { it.id to it.historyRow() }
+        )
+    }
 
     fun observeSessionHistoryForCar(carId: String): Flow<List<DiagnosticSessionEntity>> {
         require(carId.isNotBlank()) { "Car id must not be blank" }

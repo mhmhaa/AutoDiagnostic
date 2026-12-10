@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.example.autodiagnostic.data.local.entity.CarEntity
 import kotlinx.coroutines.flow.Flow
 
@@ -15,6 +16,9 @@ interface CarDao {
 
     @Update
     suspend fun update(car: CarEntity): Int
+
+    @Upsert
+    suspend fun upsertAll(cars: List<CarEntity>)
 
     @Query("SELECT * FROM cars WHERE id = :id")
     suspend fun getById(id: String): CarEntity?
