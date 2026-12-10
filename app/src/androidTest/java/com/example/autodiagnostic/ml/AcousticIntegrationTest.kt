@@ -427,10 +427,10 @@ class AcousticIntegrationTest {
                 assertNull(rhythm.confidence)
                 assertTrue(rhythm.warning.contains("Спектральный индекс"))
                 compose.onNodeWithText("Уверенность нейросети", substring = true).assertDoesNotExist()
-                awaitText("Polza.ai").performScrollTo().performClick()
+                awaitText("Сторонняя проверка").performScrollTo().performClick()
                 if (exercisesExhaustLeak) {
-                    awaitText("Анализировать через Polza.ai").performScrollTo().performClick()
-                    awaitText("Войди в профиль, чтобы использовать Polza.ai.").performScrollTo().assertIsDisplayed()
+                    awaitText("Запустить стороннюю проверку").performScrollTo().performClick()
+                    awaitText("Войди в профиль, чтобы запустить стороннюю проверку.").performScrollTo().assertIsDisplayed()
                 }
                 awaitText("Нейросеть").performScrollTo().performClick()
                 awaitText("Уверенность нейросети · $percent").performScrollTo().assertIsDisplayed()

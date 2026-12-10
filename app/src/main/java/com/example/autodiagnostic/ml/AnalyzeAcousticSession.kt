@@ -14,7 +14,7 @@ import java.util.Locale
 internal enum class AudioAnalysisMethod(val title: String, val pipeline: String? = null) {
     MODEL("Нейросеть"),
     RHYTHM("Анализ ритма", EngineRhythm.PIPELINE),
-    POLZA("Polza.ai", POLZA_PIPELINE);
+    POLZA("Сторонняя проверка", POLZA_PIPELINE);
 
     fun matches(version: String?): Boolean =
         if (pipeline != null) version == pipeline
@@ -64,7 +64,7 @@ internal class AnalyzeAcousticSession(
 
     private suspend fun runPolza(sessionId: String, source: File): OperationResult<String> {
         val gateway = polza
-            ?: return OperationResult.Failure("POLZA_NOT_CONFIGURED", "Polza.ai пока недоступна на сервере приложения.")
+            ?: return OperationResult.Failure("POLZA_NOT_CONFIGURED", "Сторонняя проверка пока недоступна.")
         val manifest = model.manifest
         val windows = AcousticFrontend.extractThree(source, manifest.bandEdges)
         if (windows.size < 2) {
@@ -76,7 +76,7 @@ internal class AnalyzeAcousticSession(
         val distributions = try {
             model.windowDistributions(windows)
         } catch (_: IllegalStateException) {
-            return OperationResult.Failure("INFERENCE_FAILED", "Не удалось получить признаки для Polza.ai.")
+            return OperationResult.Failure("INFERENCE_FAILED", "Не удалось подготовить данные для сторонней проверки.")
         }
         return when (val inference = gateway.analyze(manifest, windows, distributions)) {
             is OperationResult.Failure -> inference

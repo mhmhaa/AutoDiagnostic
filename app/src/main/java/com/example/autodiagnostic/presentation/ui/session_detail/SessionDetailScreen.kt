@@ -100,7 +100,7 @@ fun SessionDetailScreen(
                                 DiagnosticDetail("Эксперимент для четырёхцилиндровых двигателей на холостом ходу.")
                             }
                             if (method == AudioAnalysisMethod.POLZA) {
-                                DiagnosticDetail("Нужны аккаунт и интернет. В Polza.ai отправляются числовые признаки звука. WAV остаётся на устройстве.")
+                                DiagnosticDetail("Нужны аккаунт и интернет. Стороннему сервису передаются числовые признаки звука. WAV остаётся на устройстве.")
                             }
                         }
                     }
@@ -190,9 +190,9 @@ private fun RecordingPanel(
         if (canAnalyze) {
             SessionAudioPlayback(checkNotNull(session.audioFilePath))
             val label = when {
-                analysis == OperationState.InProgress && method == AudioAnalysisMethod.POLZA -> "Запрашиваем Polza.ai…"
+                analysis == OperationState.InProgress && method == AudioAnalysisMethod.POLZA -> "Выполняем стороннюю проверку…"
                 analysis == OperationState.InProgress -> "Анализируем звук…"
-                method == AudioAnalysisMethod.POLZA -> "Анализировать через Polza.ai"
+                method == AudioAnalysisMethod.POLZA -> "Запустить стороннюю проверку"
                 hasResult -> "Повторить анализ"
                 else -> "Анализировать звук"
             }

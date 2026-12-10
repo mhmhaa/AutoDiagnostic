@@ -13,7 +13,7 @@ internal class PolzaDiagnosis(private val accounts: AccountAccess, private val a
         manifest: AcousticModelManifest, features: List<FloatArray>, distributions: List<DoubleArray>
     ): OperationResult<PolzaDiagnosisResult> {
         val account = accounts.session.value?.takeIf { it.id == accountId }
-            ?: return OperationResult.Failure("POLZA_LOGIN_REQUIRED", "Войди в профиль, чтобы использовать Polza.ai.")
+            ?: return OperationResult.Failure("POLZA_LOGIN_REQUIRED", "Войди в профиль, чтобы запустить стороннюю проверку.")
 
         val edges = manifest.bandEdges
         val bandCount = edges.size - 1
@@ -38,27 +38,27 @@ internal class PolzaDiagnosis(private val accounts: AccountAccess, private val a
             if ((classId != null && classId !in manifest.classes) || explanation.isBlank() ||
                 explanation.length > 360 || model.isBlank()
             ) {
-                OperationResult.Failure("POLZA_INVALID_RESPONSE", "Ответ Polza.ai не удалось проверить.")
+                OperationResult.Failure("POLZA_INVALID_RESPONSE", "Не удалось подтвердить ответ стороннего сервиса.")
             } else {
                 OperationResult.Success(PolzaDiagnosisResult(classId, explanation, model))
             }
         } catch (error: AccountApiException) {
             when (error.code) {
-                401 -> OperationResult.Failure("POLZA_LOGIN_REQUIRED", "Войди в профиль заново, чтобы использовать Polza.ai.")
-                404, 503 -> OperationResult.Failure("POLZA_NOT_CONFIGURED", "Polza.ai пока недоступна на сервере приложения.")
-                429 -> OperationResult.Failure("POLZA_RATE_LIMIT", "Достигнут лимит запросов Polza.ai. Попробуй позже.")
-                504 -> OperationResult.Failure("POLZA_TIMEOUT", "Polza.ai не ответила вовремя. Попробуй ещё раз.")
-                else -> OperationResult.Failure("POLZA_PROVIDER_ERROR", "Polza.ai пока не смогла выполнить анализ.")
+                401 -> OperationResult.Failure("POLZA_LOGIN_REQUIRED", "Войди в профиль заново, чтобы запустить стороннюю проверку.")
+                404, 503 -> OperationResult.Failure("POLZA_NOT_CONFIGURED", "Сторонняя проверка пока недоступна.")
+                429 -> OperationResult.Failure("POLZA_RATE_LIMIT", "Лимит сторонних проверок исчерпан. Попробуй позже.")
+                504 -> OperationResult.Failure("POLZA_TIMEOUT", "Сторонний сервис не ответил вовремя. Попробуй ещё раз.")
+                else -> OperationResult.Failure("POLZA_PROVIDER_ERROR", "Стороннему сервису не удалось выполнить проверку.")
             }
         } catch (_: IOException) {
             OperationResult.Failure("POLZA_NETWORK_ERROR", "Не удалось связаться с сервером. Проверь интернет.")
         } catch (_: org.json.JSONException) {
-            OperationResult.Failure("POLZA_INVALID_RESPONSE", "Ответ Polza.ai не удалось проверить.")
+            OperationResult.Failure("POLZA_INVALID_RESPONSE", "Не удалось подтвердить ответ стороннего сервиса.")
         }
     }
 
     companion object {
-        const val WARNING = "Polza.ai интерпретирует числовые признаки и оценки локальной модели. Причина требует подтверждения."
+        const val WARNING = "Сторонний сервис анализирует числовые признаки и оценки локальной модели. Причина требует подтверждения."
     }
 }
 

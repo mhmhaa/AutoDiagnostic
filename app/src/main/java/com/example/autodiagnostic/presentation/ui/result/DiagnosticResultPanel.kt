@@ -37,7 +37,7 @@ internal fun DiagnosticResultPanel(result: DiagnosticResultEntity, refreshing: B
     val polza = result.pipelineVersion == POLZA_PIPELINE
     val summary = when {
         refreshing -> "Предыдущая оценка · идёт анализ"
-        polza -> "Оценка через Polza.ai"
+        polza -> "Результат сторонней проверки"
         classId == "healthy" -> "Результат по звуку"
         completed -> "Предположение по звуку"
         else -> null
@@ -135,7 +135,7 @@ private fun resultExplanation(reason: String): String = when (reason) {
     "RHYTHM_RECORDING_TOO_SHORT" -> "Для проверки ритма нужно хотя бы две секунды звука."
     "RHYTHM_NO_VALID_WINDOWS" -> "Ни один двухсекундный фрагмент не прошёл проверку качества."
     "RHYTHM_CUE_UNVALIDATED" -> "Ритм измерен. Признак пока не подтверждён для диагностики."
-    "POLZA_NOT_ENOUGH_WINDOWS" -> "Для Polza.ai нужны хотя бы два пригодных фрагмента записи."
+    "POLZA_NOT_ENOUGH_WINDOWS" -> "Для сторонней проверки нужны хотя бы два пригодных фрагмента записи."
     "MODEL_NOT_FOUND" -> "В приложении отсутствуют файл модели или манифест."
     "MODEL_VERSION_INCOMPATIBLE" -> "Модель несовместима с приложением или устройством."
     "PREPROCESSING_FAILED" -> "Не удалось подготовить вход модели."
