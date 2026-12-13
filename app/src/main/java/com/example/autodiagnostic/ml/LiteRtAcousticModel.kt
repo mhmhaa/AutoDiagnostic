@@ -24,9 +24,13 @@ internal data class AcousticModelManifest(
     val classes: List<String>,
     val threshold: Double
 ) {
-    val usesThreeWindows: Boolean get() = modelVersion == "3.0-pilot"
+    val usesThreeWindows: Boolean get() = modelVersion in THREE_WINDOW_VERSIONS
     val sessionPipelineVersion: String
         get() = if (usesThreeWindows) "acoustic-spectrum-three-window-v1" else AcousticFrontend.VERSION
+
+    private companion object {
+        val THREE_WINDOW_VERSIONS = setOf("3.0-pilot", "3.1-playback-pilot")
+    }
 }
 
 internal class LiteRtAcousticModel(private val assets: AssetManager) : DiagnosticModel {
@@ -191,12 +195,14 @@ internal class LiteRtAcousticModel(private val assets: AssetManager) : Diagnosti
     companion object {
         private const val MODEL_FILE = "model.tflite"
         private const val MAX_MODEL_BYTES = 64L * 1024
+        private val PILOT_CLASSES =
+            listOf("healthy", "misfire", "tappet_issue", "belt_issue", "intake_air_leak", "exhaust_leak")
         private val SUPPORTED_MODELS = mapOf(
             ("kwerimoto_acoustic_classifier" to "1.0") to listOf("healthy", "misfire"),
             ("rashmi_acoustic_classifier" to "2.0-experimental") to
                 listOf("healthy", "misfire", "tappet_issue", "belt_issue"),
-            ("fault_expansion_acoustic_classifier" to "3.0-pilot") to
-                listOf("healthy", "misfire", "tappet_issue", "belt_issue", "intake_air_leak", "exhaust_leak")
+            ("fault_expansion_acoustic_classifier" to "3.0-pilot") to PILOT_CLASSES,
+            ("fault_expansion_acoustic_classifier" to "3.1-playback-pilot") to PILOT_CLASSES
         )
         private val CLASS_NAMES = mapOf(
             "healthy" to "Признаки штатной работы по звуку",
