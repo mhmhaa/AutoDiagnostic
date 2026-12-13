@@ -51,17 +51,6 @@ internal object AcousticFrontend {
         return spectralFeatures(normalized, bandEdges)
     }
 
-    fun rhythmScores(file: File): List<Double> {
-        val (sampleRate, windows) = readWindows(file, seconds = 2)
-        return windows.mapNotNull { window ->
-            try {
-                EngineRhythm.score(checkedSamples(window), sampleRate)
-            } catch (_: AudioInputException) {
-                null
-            }
-        }
-    }
-
     private fun checkedSamples(pcm: ShortArray): DoubleArray {
         if (pcm.all { it == pcm.first() }) {
             throw AudioInputException("SIGNAL_EMPTY", "В центральном фрагменте нет изменяющегося сигнала.")
@@ -81,18 +70,15 @@ internal object AcousticFrontend {
 
     private fun readWindows(
         file: File,
-        quarters: List<Int>? = null,
-        seconds: Int = 1
+        quarters: List<Int>
     ): Pair<Int, List<ShortArray>> = Pcm16Wav.read(file) { wav, header ->
-        val windowSamples = header.sampleRate * seconds
+        val windowSamples = header.sampleRate
         if (header.sampleCount < windowSamples) {
-            val reason = if (seconds == 2) "RHYTHM_RECORDING_TOO_SHORT" else "SIGNAL_QUALITY_INSUFFICIENT"
-            throw AudioInputException(reason, "Запись слишком короткая для анализа.")
+            throw AudioInputException("SIGNAL_QUALITY_INSUFFICIENT", "Запись слишком короткая для анализа.")
         }
         val bytes = ByteArray(2 * windowSamples)
         val room = header.sampleCount - windowSamples
-        val offsets = quarters?.map { room * it / 4 }?.distinct()
-            ?: EngineRhythm.windowOffsets(room, windowSamples)
+        val offsets = quarters.map { room * it / 4 }.distinct()
         header.sampleRate to offsets.map { offset ->
             wav.seek(header.dataOffset + 2 * offset)
             wav.readFully(bytes)

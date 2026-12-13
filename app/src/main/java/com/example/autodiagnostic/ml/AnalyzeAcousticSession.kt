@@ -9,7 +9,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import java.util.Locale
 
 internal enum class AudioAnalysisMethod(val title: String, val pipeline: String? = null) {
     MODEL("Нейросеть"),
@@ -19,6 +18,7 @@ internal enum class AudioAnalysisMethod(val title: String, val pipeline: String?
     fun matches(version: String?): Boolean =
         if (pipeline != null) version == pipeline
         else version != EngineRhythm.PIPELINE && version != POLZA_PIPELINE
+
 }
 
 internal class AnalyzeAcousticSession(
@@ -48,7 +48,8 @@ internal class AnalyzeAcousticSession(
             }
             when (method) {
                 AudioAnalysisMethod.MODEL -> runModel(sessionId, source)
-                AudioAnalysisMethod.RHYTHM -> runRhythm(sessionId, source)
+                AudioAnalysisMethod.RHYTHM ->
+                    OperationResult.Failure("RHYTHM_DISABLED", "Этот экспериментальный анализ больше недоступен.")
                 AudioAnalysisMethod.POLZA -> runPolza(sessionId, source)
             }
         } catch (error: ModelAssetException) {
@@ -97,23 +98,6 @@ internal class AnalyzeAcousticSession(
                 ))
             }
         }
-    }
-
-    private suspend fun runRhythm(sessionId: String, source: File): OperationResult<String> {
-        val scores = AcousticFrontend.rhythmScores(source)
-        if (scores.isEmpty()) return saveFailure(
-            sessionId, "RHYTHM_NO_VALID_WINDOWS", AutoDiagnosticRepository.RESULT_STATUS_INSUFFICIENT_DATA,
-            AudioAnalysisMethod.RHYTHM
-        )
-        val index = "%.4f".format(Locale.forLanguageTag("ru-RU"), scores.average())
-        return OperationResult.Success(repository.saveDiagnosticResult(
-            sessionId = sessionId,
-            status = AutoDiagnosticRepository.RESULT_STATUS_UNKNOWN,
-            qualityStatus = "audio_checks_passed",
-            reasonCode = "RHYTHM_CUE_UNVALIDATED",
-            pipelineVersion = EngineRhythm.PIPELINE,
-            warning = "${EngineRhythm.WARNING} Спектральный индекс $index. Проверено фрагментов: ${scores.size}."
-        ))
     }
 
     private suspend fun runModel(sessionId: String, source: File): OperationResult<String> {

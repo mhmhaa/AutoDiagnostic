@@ -7,7 +7,7 @@ import java.net.URI
 import java.util.UUID
 import org.json.JSONObject
 
-internal class AccountApiException(val code: Int) : IOException("HTTP $code")
+internal class AccountApiException(val code: Int, val serverCode: String? = null) : IOException("HTTP $code")
 
 internal data class AccountSession(
     val id: String, val username: String, val token: String, val displayName: String? = null
@@ -33,18 +33,16 @@ internal class AccountApi {
     val baseUrl = BuildConfig.ACCOUNT_API_URL.trimEnd('/')
     val configured: Boolean get() = baseUrl.isNotBlank()
 
-    fun signIn(username: String, password: String, register: Boolean, displayName: String? = null): AccountSession {
+    fun signIn(
+        username: String, password: String, register: Boolean, displayName: String? = null,
+        consentVersion: String? = null
+    ): AccountSession {
         val path = if (register) "/v1/register" else "/v1/login"
         val body = JSONObject().put("username", username).put("password", password)
-        if (register && displayName != null) {
-            body.put("display_name", displayName)
-            try {
-                return AccountSession.read(request(path, "POST", body = body))
-            } catch (error: AccountApiException) {
-                if (error.code != 422) throw error
-                // Older API versions validate registration without the profile field.
-                body.remove("display_name")
-            }
+        if (register) {
+            body.put("consent_accepted", true)
+            body.put("consent_version", requireNotNull(consentVersion))
+            displayName?.let { body.put("display_name", it) }
         }
         return AccountSession.read(request(path, "POST", body = body))
     }
@@ -92,7 +90,12 @@ internal class AccountApi {
                 connection.outputStream.use { it.write(encoded) }
             }
             val status = connection.responseCode
-            if (status !in 200..299) throw AccountApiException(status)
+            if (status !in 200..299) {
+                val serverCode = if (path == "/v1/diagnostics/polza" || path == "/v1/register") {
+                    readKnownErrorCode(connection)
+                } else null
+                throw AccountApiException(status, serverCode)
+            }
             if (status == 204) return JSONObject()
             return connection.inputStream.use { input ->
                 val data = java.io.ByteArrayOutputStream()
@@ -109,6 +112,19 @@ internal class AccountApi {
             connection.disconnect()
         }
     }
+
+    private fun readKnownErrorCode(connection: HttpURLConnection): String? = runCatching {
+        connection.errorStream?.bufferedReader()?.use { reader ->
+            val buffer = CharArray(512)
+            val length = reader.read(buffer)
+            if (length <= 0) return@use null
+            when (val detail = JSONObject(String(buffer, 0, length)).optString("detail")) {
+                "POLZA_INVALID_RESPONSE", "POLZA_PROVIDER_UNAVAILABLE", "POLZA_NOT_CONFIGURED",
+                "REGISTRATION_CONSENT_REQUIRED", "REGISTRATION_CONSENT_VERSION_MISMATCH" -> detail
+                else -> null
+            }
+        }
+    }.getOrNull()
 
     private companion object {
         const val MAX_RESPONSE_BYTES = 8 * 1024 * 1024

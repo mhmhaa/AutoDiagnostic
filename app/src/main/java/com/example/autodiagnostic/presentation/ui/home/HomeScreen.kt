@@ -169,7 +169,7 @@ internal fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DashboardSettings(onDismiss: () -> Unit, onOpenAccount: () -> Unit) {
+internal fun DashboardSettings(onDismiss: () -> Unit, onOpenAccount: () -> Unit, onOpenPrivacy: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -186,6 +186,15 @@ internal fun DashboardSettings(onDismiss: () -> Unit, onOpenAccount: () -> Unit)
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Аккаунт и синхронизация", fontSize = 16.sp, color = Ink)
+                DashboardIcon(DashboardGlyph.Arrow, Blue, 20.dp)
+            }
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+                    .clickable(role = Role.Button, onClick = onOpenPrivacy).padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Политика конфиденциальности", fontSize = 16.sp, color = Ink)
                 DashboardIcon(DashboardGlyph.Arrow, Blue, 20.dp)
             }
             Row(

@@ -45,7 +45,9 @@ class AccountSyncTest {
         withContext(Dispatchers.IO) {
             val username = "sync_${UUID.randomUUID().toString().take(8)}"
             val password = UUID.randomUUID().toString()
-            val first = api.signIn(username, password, register = true)
+            val first = api.signIn(
+                username, password, register = true, consentVersion = RegistrationConsent.load(app.assets).version
+            )
             val second = api.signIn(username, password, register = false)
             val guestDb = Room.inMemoryDatabaseBuilder(app, AutoDiagnosticDatabase::class.java).build()
             val firstDb = Room.inMemoryDatabaseBuilder(app, AutoDiagnosticDatabase::class.java).build()

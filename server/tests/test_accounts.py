@@ -6,9 +6,12 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 import psycopg
 
-from server.app import create_app, initialize_database
+from server.app import REGISTRATION_CONSENT_SHA256, REGISTRATION_CONSENT_VERSION, create_app, initialize_database
 from server.polza import PolzaResult
 from server.tests.test_polza import summary_fixture
+
+
+CONSENT = {"consent_accepted": True, "consent_version": REGISTRATION_CONSENT_VERSION}
 
 
 @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "requires a dedicated PostgreSQL database")
@@ -22,7 +25,7 @@ class AccountsIntegrationTest(unittest.TestCase):
     def new_account(self, display_name=None):
         username = f"test_{uuid4().hex[:12]}"
         password = uuid4().hex
-        payload = {"username": username, "password": password}
+        payload = {"username": username, "password": password, **CONSENT}
         if display_name is not None:
             payload["display_name"] = display_name
         response = self.client.post("/v1/register", json=payload)
@@ -57,7 +60,7 @@ class AccountsIntegrationTest(unittest.TestCase):
     def test_registration_login_and_token_revocation(self):
         username, password, first = self.new_account()
         self.assertEqual(self.client.post("/v1/register", json={
-            "username": username.upper(), "password": password}).status_code, 409)
+            "username": username.upper(), "password": password, **CONSENT}).status_code, 409)
         self.assertEqual(self.client.post("/v1/login", json={
             "username": username, "password": "invalid password"}).status_code, 401)
         logged_in = self.client.post("/v1/login", json={"username": username.upper(), "password": password})
@@ -67,6 +70,34 @@ class AccountsIntegrationTest(unittest.TestCase):
         self.assertEqual(self.client.post("/v1/logout", headers=self.bearer(first)).status_code, 204)
         self.assertEqual(self.client.get("/v1/history", headers=self.bearer(first)).status_code, 401)
         self.assertEqual(self.client.get("/v1/history", headers=self.bearer(logged_in.json())).status_code, 200)
+
+    def test_registration_rejects_missing_or_outdated_consent_and_records_current_consent(self):
+        credentials = {"username": f"test_{uuid4().hex[:12]}", "password": uuid4().hex}
+        for fields, detail in (
+            ({}, "REGISTRATION_CONSENT_REQUIRED"),
+            ({**CONSENT, "consent_accepted": False}, "REGISTRATION_CONSENT_REQUIRED"),
+            ({**CONSENT, "consent_version": "old-version"}, "REGISTRATION_CONSENT_VERSION_MISMATCH"),
+        ):
+            with self.subTest(fields=fields):
+                refused = self.client.post("/v1/register", json=credentials | fields)
+                self.assertEqual(refused.status_code, 422)
+                self.assertEqual(refused.json()["detail"], detail)
+
+        registered = self.client.post("/v1/register", json=credentials | CONSENT)
+        self.assertEqual(registered.status_code, 201)
+        account_id = registered.json()["account_id"]
+        self.addCleanup(self.delete_account, account_id)
+        with psycopg.connect(self.dsn) as db:
+            row = db.execute(
+                """SELECT c.document_version, c.document_sha256, c.accepted_at, a.created_at
+                   FROM registration_consents AS c JOIN accounts AS a ON a.id = c.account_id WHERE a.id = %s""",
+                (account_id,),
+            ).fetchone()
+        self.assertIsNotNone(row)
+        version, checksum, accepted_at, created_at = row
+        self.assertEqual(version, REGISTRATION_CONSENT_VERSION)
+        self.assertEqual(checksum, REGISTRATION_CONSENT_SHA256)
+        self.assertEqual(accepted_at, created_at)
 
     def test_two_devices_share_history_and_conflicting_updates_are_detected(self):
         username, password, first = self.new_account()

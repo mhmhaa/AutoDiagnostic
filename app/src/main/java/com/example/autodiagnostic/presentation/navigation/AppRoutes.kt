@@ -4,6 +4,7 @@ object AppRoutes {
     const val HOME = "home"
     const val CARS = "cars"
     const val ACCOUNT = "account"
+    const val PRIVACY = "privacy"
     const val NEW_CAR = "vehicle/new"
     const val EDIT_CAR = "vehicle/edit/{carId}"
     const val SESSIONS = "sessions"

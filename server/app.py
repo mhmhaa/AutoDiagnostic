@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+import json
 import os
 from pathlib import Path
 import secrets
@@ -22,6 +23,11 @@ from server.polza import AcousticSummary, PolzaClient, PolzaError, PolzaResult
 
 TOKEN_LIFETIME = timedelta(days=30)
 AUTH_HEADER = {"WWW-Authenticate": "Bearer"}
+REGISTRATION_CONSENT = json.loads((Path(__file__).parent / "legal" / "registration-consent.json").read_text(encoding="utf-8"))
+REGISTRATION_CONSENT_VERSION = REGISTRATION_CONSENT["version"]
+REGISTRATION_CONSENT_SHA256 = sha256(
+    json.dumps(REGISTRATION_CONSENT, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+).hexdigest()
 
 
 def hash_password(password: str) -> str:
@@ -92,6 +98,10 @@ def create_app(database_url: str | None = None, polza: PolzaClient | None = None
 
     @app.post("/v1/register", response_model=Token, status_code=201)
     def register(credentials: Registration):
+        if not credentials.consent_accepted or not credentials.consent_version:
+            raise HTTPException(422, "REGISTRATION_CONSENT_REQUIRED")
+        if credentials.consent_version != REGISTRATION_CONSENT_VERSION:
+            raise HTTPException(422, "REGISTRATION_CONSENT_VERSION_MISMATCH")
         account_id = uuid4()
         username = credentials.username.lower()
         password_hash = hash_password(credentials.password)
@@ -104,6 +114,11 @@ def create_app(database_url: str | None = None, polza: PolzaClient | None = None
             if inserted is None:
                 raise HTTPException(409, "Username is already taken.")
             db.execute("INSERT INTO account_history (account_id) VALUES (%s)", (account_id,))
+            db.execute(
+                """INSERT INTO registration_consents (account_id, document_version, document_sha256)
+                   VALUES (%s, %s, %s)""",
+                (account_id, REGISTRATION_CONSENT_VERSION, REGISTRATION_CONSENT_SHA256),
+            )
             return issue_token(db, account_id, username, credentials.display_name)
 
     @app.post("/v1/login", response_model=Token)

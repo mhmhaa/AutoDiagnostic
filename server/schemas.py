@@ -39,7 +39,8 @@ class Profile(WireModel):
 
 
 class Registration(Credentials, Profile):
-    pass
+    consent_accepted: bool = Field(default=False, strict=True)
+    consent_version: str | None = Field(default=None, max_length=64)
 
 
 class Vehicle(WireModel):

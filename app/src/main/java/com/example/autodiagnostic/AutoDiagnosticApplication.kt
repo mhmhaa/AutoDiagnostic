@@ -10,7 +10,6 @@ import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
 import com.example.autodiagnostic.domain.ports.SignalCapture
 import com.example.autodiagnostic.ml.AnalyzeAcousticSession
 import com.example.autodiagnostic.ml.LiteRtAcousticModel
-import com.example.autodiagnostic.ml.PolzaDiagnosis
 import com.example.autodiagnostic.sensors.AndroidSignalCapture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -24,7 +23,7 @@ class AutoDiagnosticApplication : Application() {
 
     @Synchronized
     internal fun accountData(accountId: String? = accounts.session.value?.id): LocalAccountData =
-        scopes.getOrPut(accountId) { LocalAccountData(this, accountId, accounts) }
+        scopes.getOrPut(accountId) { LocalAccountData(this, accountId) }
 
     internal val vehicleAppearance: VehicleAppearanceStore get() = accountData().appearance
     val repository: AutoDiagnosticRepository get() = accountData().repository
@@ -55,14 +54,14 @@ class AutoDiagnosticApplication : Application() {
     }
 }
 
-internal class LocalAccountData(app: Application, accountId: String?, accounts: AccountAccess) {
+internal class LocalAccountData(app: Application, accountId: String?) {
     val repository = AutoDiagnosticRepository(DatabaseProvider.database(app, accountId))
     val appearance = VehicleAppearanceStore(app, accountId)
     private val capture by lazy { AndroidSignalCapture(app, repository) }
     val signalCapture: SignalCapture get() = capture
     suspend fun importAudio(sessionId: String, uri: Uri) = capture.importAudio(sessionId, uri)
     val analyzeAcousticSession by lazy {
-        AnalyzeAcousticSession(repository, LiteRtAcousticModel(app.assets), app.filesDir, PolzaDiagnosis(accounts, accountId))
+        AnalyzeAcousticSession(repository, LiteRtAcousticModel(app.assets), app.filesDir)
     }
     val sync = accountId?.let { AccountSync(app, it, repository, appearance) }
     private val recordingRecovery =
