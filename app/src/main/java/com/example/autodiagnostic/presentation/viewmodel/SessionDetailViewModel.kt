@@ -11,7 +11,6 @@ import com.example.autodiagnostic.data.local.entity.DiagnosticSessionEntity
 import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
 import com.example.autodiagnostic.domain.model.OperationResult
 import com.example.autodiagnostic.ml.AnalyzeAcousticSession
-import com.example.autodiagnostic.ml.AudioAnalysisMethod
 import com.example.autodiagnostic.presentation.state.OperationState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -168,7 +167,7 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
         }
     }
 
-    internal fun analyzeAudio(method: AudioAnalysisMethod) {
+    internal fun analyzeAudio() {
         val state = _uiState.value
         val session = state.session ?: return
         if (!AnalyzeAcousticSession.canAnalyze(session) ||
@@ -177,7 +176,7 @@ class SessionDetailViewModel(application: Application) : AndroidViewModel(applic
         _uiState.update { it.copy(analysisOperation = OperationState.InProgress) }
         viewModelScope.launch {
             try {
-                when (val result = localData.analyzeAcousticSession.run(session.id, method)) {
+                when (val result = localData.analyzeAcousticSession.run(session.id)) {
                     is OperationResult.Success -> {
                         val results = repository.getResultsForSession(session.id)
                         _uiState.update {

@@ -43,12 +43,18 @@ internal class PolzaDiagnosis(private val accounts: AccountAccess, private val a
                 OperationResult.Success(PolzaDiagnosisResult(classId, explanation, model))
             }
         } catch (error: AccountApiException) {
-            when (error.code) {
-                401 -> OperationResult.Failure("POLZA_LOGIN_REQUIRED", "Войди в профиль заново, чтобы запустить стороннюю проверку.")
-                404, 503 -> OperationResult.Failure("POLZA_NOT_CONFIGURED", "Сторонняя проверка пока недоступна.")
-                429 -> OperationResult.Failure("POLZA_RATE_LIMIT", "Лимит сторонних проверок исчерпан. Попробуй позже.")
-                504 -> OperationResult.Failure("POLZA_TIMEOUT", "Сторонний сервис не ответил вовремя. Попробуй ещё раз.")
-                else -> OperationResult.Failure("POLZA_PROVIDER_ERROR", "Стороннему сервису не удалось выполнить проверку.")
+            when {
+                error.code == 401 -> OperationResult.Failure("POLZA_LOGIN_REQUIRED", "Войди в профиль заново, чтобы запустить стороннюю проверку.")
+                error.serverCode == "POLZA_INVALID_RESPONSE" ->
+                    OperationResult.Failure("POLZA_INVALID_RESPONSE", "Polza вернула ответ, который приложение не смогло разобрать.")
+                error.serverCode == "POLZA_PROVIDER_UNAVAILABLE" ->
+                    OperationResult.Failure("POLZA_PROVIDER_UNAVAILABLE", "Polza отклонила запрос сервера. Нужно проверить настройки сервиса.")
+                error.code in listOf(404, 503) -> OperationResult.Failure("POLZA_NOT_CONFIGURED", "Сторонняя проверка пока недоступна.")
+                error.code == 422 ->
+                    OperationResult.Failure("POLZA_INPUT_REJECTED", "Сервер отклонил данные записи для сторонней проверки.")
+                error.code == 429 -> OperationResult.Failure("POLZA_RATE_LIMIT", "Лимит сторонних проверок исчерпан. Попробуй позже.")
+                error.code == 504 -> OperationResult.Failure("POLZA_TIMEOUT", "Сторонний сервис не ответил вовремя. Попробуй ещё раз.")
+                else -> OperationResult.Failure("POLZA_PROVIDER_ERROR", "Сторонняя проверка завершилась ошибкой сервера (HTTP ${error.code}).")
             }
         } catch (_: IOException) {
             OperationResult.Failure("POLZA_NETWORK_ERROR", "Не удалось связаться с сервером. Проверь интернет.")

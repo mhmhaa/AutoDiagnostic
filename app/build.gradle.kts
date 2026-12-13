@@ -48,6 +48,7 @@ android {
     val localModelDirectory = "$localPilotDirectory/android"
     val modelDirectory = providers.gradleProperty("acousticModelDir").orElse(localModelDirectory)
     sourceSets.getByName("main").assets.directories.add(rootProject.file(modelDirectory.get()).absolutePath)
+    sourceSets.getByName("main").assets.directories.add(rootProject.file("server/legal").absolutePath)
     val defaultParityDirectory = if (modelDirectory.get() == localModelDirectory) {
         "$localPilotDirectory/android_test_fixtures"
     } else {

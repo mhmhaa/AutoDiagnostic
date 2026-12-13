@@ -5,15 +5,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -52,7 +49,6 @@ import com.example.autodiagnostic.presentation.ui.result.ResultTechnicalDetails
 import com.example.autodiagnostic.presentation.viewmodel.SessionDetailViewModel
 import java.util.Locale
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SessionDetailScreen(
     sessionId: String,
@@ -61,7 +57,7 @@ fun SessionDetailScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scroll = rememberScrollState()
-    var method by rememberSaveable(sessionId) { mutableStateOf(AudioAnalysisMethod.MODEL) }
+    val method = AudioAnalysisMethod.MODEL
     val latest = state.results.firstOrNull { method.matches(it.pipelineVersion) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) viewModel.startRecording() else viewModel.onRecordingPermissionDenied()
@@ -83,27 +79,6 @@ fun SessionDetailScreen(
                 session != null -> {
                     val carName = listOfNotNull(state.car?.make, state.car?.model).joinToString(" ")
                         .ifBlank { "Автомобиль" }
-                    if (AnalyzeAcousticSession.canAnalyze(session)) {
-                        DiagnosticPanel {
-                            DiagnosticTitle("Способ анализа")
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                for (option in AudioAnalysisMethod.entries) {
-                                    FilterChip(
-                                        selected = method == option,
-                                        onClick = { method = option },
-                                        enabled = state.analysisOperation != OperationState.InProgress,
-                                        label = { Text(option.title) }
-                                    )
-                                }
-                            }
-                            if (method == AudioAnalysisMethod.RHYTHM && latest == null) {
-                                DiagnosticDetail("Эксперимент для четырёхцилиндровых двигателей на холостом ходу.")
-                            }
-                            if (method == AudioAnalysisMethod.POLZA) {
-                                DiagnosticDetail("Нужны аккаунт и интернет. Стороннему сервису передаются числовые признаки звука. WAV остаётся на устройстве.")
-                            }
-                        }
-                    }
                     if (latest != null) {
                         DiagnosticResultPanel(latest, refreshing = state.analysisOperation == OperationState.InProgress)
                     } else {
@@ -117,12 +92,11 @@ fun SessionDetailScreen(
                         session = session,
                         capture = state.captureOperation,
                         analysis = state.analysisOperation,
-                        method = method,
                         hasResult = latest != null,
                         onStart = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                         onImport = { audioPicker.launch(arrayOf("audio/*", "application/octet-stream")) },
                         onStop = viewModel::stopRecording,
-                        onAnalyze = { viewModel.analyzeAudio(method) }
+                        onAnalyze = { viewModel.analyzeAudio() }
                     )
                     SessionDetails(session, carName, state.results, latest)
                 }
@@ -136,7 +110,6 @@ private fun RecordingPanel(
     session: DiagnosticSessionEntity,
     capture: OperationState,
     analysis: OperationState,
-    method: AudioAnalysisMethod,
     hasResult: Boolean,
     onStart: () -> Unit,
     onImport: () -> Unit,
@@ -184,15 +157,14 @@ private fun RecordingPanel(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
                 ) { Text("Загрузить аудиофайл") }
                 DiagnosticDetail("Моно WAV, 16 бит, от 16 до 192 кГц.")
+                DiagnosticDetail("Записанный или выбранный WAV хранится на этом устройстве. Локальный анализ выполняется на телефоне.")
             }
             recording -> DiagnosticButton("Остановить запись", onStop, capture != OperationState.InProgress)
         }
         if (canAnalyze) {
             SessionAudioPlayback(checkNotNull(session.audioFilePath))
             val label = when {
-                analysis == OperationState.InProgress && method == AudioAnalysisMethod.POLZA -> "Выполняем стороннюю проверку…"
                 analysis == OperationState.InProgress -> "Анализируем звук…"
-                method == AudioAnalysisMethod.POLZA -> "Запустить стороннюю проверку"
                 hasResult -> "Повторить анализ"
                 else -> "Анализировать звук"
             }

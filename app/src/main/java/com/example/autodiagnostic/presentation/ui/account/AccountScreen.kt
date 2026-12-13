@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +48,7 @@ import com.example.autodiagnostic.presentation.ui.components.DiagnosticPanel
 import com.example.autodiagnostic.presentation.ui.components.DiagnosticScreen
 import com.example.autodiagnostic.presentation.ui.components.DiagnosticScroll
 import com.example.autodiagnostic.presentation.ui.components.DiagnosticTitle
+import com.example.autodiagnostic.presentation.ui.components.FieldShape
 import com.example.autodiagnostic.presentation.ui.components.PanelShape
 import com.example.autodiagnostic.presentation.ui.components.diagnosticTime
 import com.example.autodiagnostic.presentation.ui.home.DashboardGlyph
@@ -71,6 +71,11 @@ internal fun AccountScreen(
 ) {
     val account by app.accounts.session.collectAsStateWithLifecycle()
     var authAction by remember { mutableStateOf<Boolean?>(null) }
+    val register = authAction
+    if (account == null && register != null) {
+        AccountAuthScreen(app, register) { authAction = null }
+        return
+    }
 
     DiagnosticScreen("Профиль", onBack) {
         DiagnosticScroll {
@@ -92,10 +97,6 @@ internal fun AccountScreen(
                 SignedInProfile(app, active, onAddCar, onOpenCar, onOpenCars, onOpenSession, onOpenHistory)
             }
         }
-    }
-
-    if (account == null) authAction?.let { register ->
-        AccountDialog(app, register) { authAction = null }
     }
 }
 
@@ -147,6 +148,15 @@ private fun SignedInProfile(
     }
 
     ProfileIdentity(account, syncStatus, profileNotice) { editing = true }
+    if (editing) EditProfileName(
+        initial = account.displayName.orEmpty(),
+        onDismiss = { editing = false },
+        onSave = { updated ->
+            val synced = app.accounts.renameProfile(account, updated)
+            profileNotice = if (synced) null else "Имя сохранено на устройстве. Для синхронизации имени нужно обновить сервер."
+            editing = false
+        }
+    )
 
     DiagnosticPanel {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -212,15 +222,6 @@ private fun SignedInProfile(
         notice?.let { DiagnosticDetail(it) }
     }
 
-    if (editing) EditProfileName(
-        initial = account.displayName.orEmpty(),
-        onDismiss = { editing = false },
-        onSave = { updated ->
-            val synced = app.accounts.renameProfile(account, updated)
-            profileNotice = if (synced) null else "Имя сохранено на устройстве. Для синхронизации имени нужно обновить сервер."
-            editing = false
-        }
-    )
 }
 
 @Composable
@@ -288,23 +289,22 @@ private fun EditProfileName(initial: String, onDismiss: () -> Unit, onSave: susp
     var name by remember { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("Отображаемое имя") },
-        text = {
-            OutlinedTextField(
-                name, { name = it }, Modifier.fillMaxWidth(),
-                enabled = !saving, singleLine = true, label = { Text("Имя") },
-                isError = error || name.length > 80,
-                supportingText = when {
-                    name.length > 80 -> ({ Text("До 80 символов") })
-                    error -> ({ Text("Не удалось сохранить имя. Проверь подключение.") })
-                    else -> null
-                }
-            )
-        },
-        confirmButton = {
-            TextButton(enabled = !saving && name.length <= 80, onClick = {
+    DiagnosticPanel {
+        DiagnosticTitle("Отображаемое имя")
+        OutlinedTextField(
+            name, { name = it }, Modifier.fillMaxWidth(),
+            enabled = !saving, singleLine = true, label = { Text("Имя") }, shape = FieldShape,
+            isError = error || name.length > 80,
+            supportingText = when {
+                name.length > 80 -> ({ Text("До 80 символов") })
+                error -> ({ Text("Не удалось сохранить имя. Проверь подключение.") })
+                else -> null
+            }
+        )
+        DiagnosticButton(
+            label = if (saving) "Сохраняем…" else "Сохранить",
+            enabled = !saving && name.length <= 80,
+            onClick = {
                 saving = true
                 error = false
                 scope.launch {
@@ -318,10 +318,13 @@ private fun EditProfileName(initial: String, onDismiss: () -> Unit, onSave: susp
                         saving = false
                     }
                 }
-            }) { Text(if (saving) "Сохраняем…" else "Сохранить") }
-        },
-        dismissButton = { TextButton(enabled = !saving, onClick = onDismiss) { Text("Отмена") } }
-    )
+            }
+        )
+        OutlinedButton(
+            enabled = !saving, onClick = onDismiss,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
+        ) { Text("Отмена") }
+    }
 }
 
 private const val PREVIEW_COUNT = 3

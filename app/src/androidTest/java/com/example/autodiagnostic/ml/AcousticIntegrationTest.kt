@@ -21,6 +21,7 @@ import androidx.test.espresso.Espresso
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.autodiagnostic.AutoDiagnosticApplication
+import com.example.autodiagnostic.data.account.RegistrationConsent
 import com.example.autodiagnostic.MainActivity
 import com.example.autodiagnostic.data.local.AutoDiagnosticDatabase
 import com.example.autodiagnostic.data.repository.AutoDiagnosticRepository
@@ -396,7 +397,10 @@ class AcousticIntegrationTest {
         val db = Room.inMemoryDatabaseBuilder(app, AutoDiagnosticDatabase::class.java).build()
         try {
             copyFixture(expected.getString("wav"), wav)
-            accounts.signIn("polza_${UUID.randomUUID().toString().take(8)}", UUID.randomUUID().toString(), true)
+            accounts.signIn(
+                "polza_${UUID.randomUUID().toString().take(8)}", UUID.randomUUID().toString(), register = true,
+                consentVersion = RegistrationConsent.load(app.assets).version
+            )
             val account = checkNotNull(accounts.session.value)
             val repository = AutoDiagnosticRepository(db)
             val car = repository.addCar("CarDiagnostics", "Polza")
@@ -501,26 +505,9 @@ class AcousticIntegrationTest {
                 val percent = NumberFormat.getPercentInstance().format(checkNotNull(saved.confidence))
                 awaitText("Уверенность нейросети · $percent").performScrollTo().assertIsDisplayed()
 
-                awaitText("Анализ ритма").performScrollTo().performClick()
-                awaitText("Анализировать звук").performScrollTo().performClick()
-                compose.waitUntil(10_000) {
-                    compose.onAllNodesWithText("Повторить анализ").fetchSemanticsNodes().isNotEmpty()
-                }
-                val rhythm = repository.getResultsForSession(savedSessionId)
-                    .single { it.pipelineVersion == EngineRhythm.PIPELINE }
-                assertEquals("unknown", rhythm.status)
-                assertEquals("RHYTHM_CUE_UNVALIDATED", rhythm.reasonCode)
-                assertNull(rhythm.classId)
-                assertNull(rhythm.confidence)
-                assertTrue(rhythm.warning.contains("Спектральный индекс"))
-                compose.onNodeWithText("Уверенность нейросети", substring = true).assertDoesNotExist()
-                awaitText("Сторонняя проверка").performScrollTo().performClick()
-                if (exercisesExhaustLeak) {
-                    awaitText("Запустить стороннюю проверку").performScrollTo().performClick()
-                    awaitText("Войди в профиль, чтобы запустить стороннюю проверку.").performScrollTo().assertIsDisplayed()
-                }
-                awaitText("Нейросеть").performScrollTo().performClick()
-                awaitText("Уверенность нейросети · $percent").performScrollTo().assertIsDisplayed()
+                compose.onNodeWithText("Анализ ритма").assertDoesNotExist()
+                compose.onNodeWithText("Сторонняя проверка").assertDoesNotExist()
+                compose.onNodeWithText("Способ анализа").assertDoesNotExist()
                 if (exercisesExhaustLeak) {
                     Espresso.pressBack()
                     val fault = hasText("Возможная утечка выхлопа")

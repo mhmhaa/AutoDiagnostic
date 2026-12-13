@@ -22,6 +22,7 @@ import androidx.navigation.compose.rememberNavController
 import com.example.autodiagnostic.presentation.ui.cars.CarEditorScreen
 import com.example.autodiagnostic.AutoDiagnosticApplication
 import com.example.autodiagnostic.presentation.ui.account.AccountScreen
+import com.example.autodiagnostic.presentation.ui.account.PrivacyScreen
 import com.example.autodiagnostic.presentation.ui.cars.CarsScreen
 import com.example.autodiagnostic.presentation.ui.create_session.CreateSessionScreen
 import com.example.autodiagnostic.presentation.ui.home.DashboardNavigation
@@ -118,6 +119,7 @@ fun AppNavHost(
                     onOpenHistory = { openTab(AppRoutes.SESSIONS) }
                 )
             }
+            composable(AppRoutes.PRIVACY) { PrivacyScreen(onBack = back) }
             composable(AppRoutes.CARS) {
                 CarsScreen(
                     onBack = back,
@@ -171,6 +173,10 @@ fun AppNavHost(
         onOpenAccount = {
             showSettings = false
             openProfile()
+        },
+        onOpenPrivacy = {
+            showSettings = false
+            navController.navigate(AppRoutes.PRIVACY) { launchSingleTop = true }
         }
     )
 }

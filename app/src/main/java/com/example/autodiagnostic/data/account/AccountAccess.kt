@@ -19,10 +19,13 @@ internal class AccountAccess(context: Context) {
     val syncStatus = status.asStateFlow()
     private val sessionLock = Mutex()
 
-    suspend fun signIn(username: String, password: String, register: Boolean, displayName: String? = null) =
+    suspend fun signIn(
+        username: String, password: String, register: Boolean, displayName: String? = null,
+        consentVersion: String? = null
+    ) =
         withContext(Dispatchers.IO) {
             val requestedName = displayName?.trim()?.ifEmpty { null }
-            val accepted = api.signIn(username.trim(), password, register, requestedName)
+            val accepted = api.signIn(username.trim(), password, register, requestedName, consentVersion)
             sessionLock.withLock {
                 if (register && requestedName != null && accepted.displayName == null) {
                     store.rememberName(accepted.id, requestedName)
