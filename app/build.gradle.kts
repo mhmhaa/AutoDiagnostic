@@ -44,11 +44,16 @@ android {
         noCompress.add("tflite")
     }
 
-    val modelDirectory = providers.gradleProperty("acousticModelDir")
-        .orElse("ml/data/kwerimoto_audio_v1_final/android")
+    val localPilotDirectory = "ml/data/playback_audio_demo_v1"
+    val localModelDirectory = "$localPilotDirectory/android"
+    val modelDirectory = providers.gradleProperty("acousticModelDir").orElse(localModelDirectory)
     sourceSets.getByName("main").assets.directories.add(rootProject.file(modelDirectory.get()).absolutePath)
-    val parityDirectory = providers.gradleProperty("acousticParityDir")
-        .orElse("ml/data/android_parity_inputs")
+    val defaultParityDirectory = if (modelDirectory.get() == localModelDirectory) {
+        "$localPilotDirectory/android_test_fixtures"
+    } else {
+        "ml/data/android_parity_inputs"
+    }
+    val parityDirectory = providers.gradleProperty("acousticParityDir").orElse(defaultParityDirectory)
     sourceSets.getByName("androidTest").assets.directories.add(rootProject.file(parityDirectory.get()).absolutePath)
 
     testOptions {

@@ -185,6 +185,10 @@ def export(run: Path) -> dict:
     if identity is None or checkpoint["classes"] != report["classes"]:
         raise ValueError("the checkpoint class order does not match a supported Android model")
     model_id, model_version = identity
+    if report.get("model_version") in {"3.1-playback-pilot", "3.2-reliability-pilot"}:
+        if model_version != "3.0-pilot":
+            raise ValueError("the updated pilot must preserve the six-class model")
+        model_version = report["model_version"]
     model_bytes = serialize_model(model)
     torch.set_num_threads(1)
     features = np.load(features_path, allow_pickle=False)

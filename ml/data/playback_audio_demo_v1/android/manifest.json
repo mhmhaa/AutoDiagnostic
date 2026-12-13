@@ -1,0 +1,135 @@
+{
+  "schema_version": "1.0",
+  "model_id": "fault_expansion_acoustic_classifier",
+  "model_version": "3.1-playback-pilot",
+  "pipeline_id": "acoustic_spectrum",
+  "pipeline_version": "acoustic-spectrum-v1",
+  "run_id": "playback_audio_demo_v1",
+  "use": "exploratory_audio_only",
+  "model": "model.tflite",
+  "model_sha256": "011125304c492f2660ab0728318a4153b7f568b094ab4910bae8cc7181bd1a44",
+  "model_bytes": 1836,
+  "source_checkpoint_sha256": "4964407996b03328b4f046963b7c32982bcf3dcaf2f67e34db4712ab4017fd49",
+  "evaluation_report_sha256": "66df9701e2a7a3b83509dcb8e04d2a6d170a3e9a6b1c1e7e5e213d9115f64443",
+  "source": {
+    "rashmi": {
+      "url": "https://huggingface.co/datasets/RashmiKarunarathne/MyDataSet",
+      "revision": "07bb22b36e86762d9b06e3652ea00194b1b89cec",
+      "card_sha256": "0406791bbc6515bd8498f2a5c2e4a9b66a20392718b57e71abfac75894fb5e44",
+      "published_class_counts": {
+        "healthy": 83,
+        "misfire": 111,
+        "tappet_issue": 68,
+        "belt_issue": 59
+      }
+    },
+    "engine_sounds": {
+      "url": "https://www.kaggle.com/datasets/zeyadzsm/engine-sounds",
+      "version": 4
+    }
+  },
+  "independent_by_vehicle": null,
+  "input": {
+    "name": "spectral_features",
+    "shape": [
+      1,
+      56
+    ],
+    "dtype": "float32"
+  },
+  "output": {
+    "name": "logits",
+    "shape": [
+      1,
+      6
+    ],
+    "dtype": "float32"
+  },
+  "classes": [
+    "healthy",
+    "misfire",
+    "tappet_issue",
+    "belt_issue",
+    "intake_air_leak",
+    "exhaust_leak"
+  ],
+  "frontend": {
+    "version": "acoustic-spectrum-v1",
+    "sample_rate_hz": 16000,
+    "mono_pcm16_scale": 32768,
+    "window_samples": 16000,
+    "window_start": "floor((sample_count - window_samples) / 2)",
+    "fft_size": 1024,
+    "hop_samples": 512,
+    "frames": "complete frames only, from start of the center window",
+    "frame_detrending": "subtract the arithmetic mean of each frame before applying Hann",
+    "fft_window": "symmetric Hann, w[n] = 0.5 - 0.5*cos(2*pi*n/(fft_size-1))",
+    "band_fft_bin_edges": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      9,
+      10,
+      13,
+      15,
+      19,
+      23,
+      28,
+      33,
+      41,
+      49,
+      60,
+      73,
+      89,
+      108,
+      131,
+      159,
+      193,
+      235,
+      286,
+      347,
+      422,
+      513
+    ],
+    "band_power": "sum of squared rFFT magnitudes in [left,right) / total power excluding DC",
+    "log_floor": 1e-08,
+    "feature_order": "frame mean of natural log band power, then population std, low to high",
+    "fail_at_clipped_fraction": 0.01,
+    "full_scale_pcm16_values": [
+      -32768,
+      32767
+    ]
+  },
+  "normalization": "included in the exported first layer",
+  "decision": {
+    "probabilities": "softmax over logits; maximum is an uncalibrated score",
+    "threshold": 0.4,
+    "below_threshold": "unknown",
+    "invalid_or_poor_input": "insufficient_data"
+  },
+  "export": {
+    "operators": [
+      "FULLY_CONNECTED"
+    ],
+    "flatbuffers": "25.12.19",
+    "tflite_schema": "2.18.0"
+  },
+  "parity": {
+    "scope": "desktop LiteRT CPU, one feature vector, excludes audio frontend",
+    "litert_version": "2.4.1",
+    "test_records": 51,
+    "logit_absolute_tolerance": 0.0001,
+    "probability_absolute_tolerance": 1e-05,
+    "max_logit_absolute_difference": 7.62939453125e-06,
+    "max_probability_absolute_difference": 1.0132789611816406e-06,
+    "all_classes_and_rejection_decisions_match": true,
+    "threads": 1,
+    "benchmark_runs": 500,
+    "median_ms": 0.0022,
+    "p95_ms": 0.0023
+  }
+}
