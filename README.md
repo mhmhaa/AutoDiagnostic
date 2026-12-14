@@ -30,10 +30,6 @@
 | `docs/roadmap.md` | Последовательность этапов и критерии перехода |
 | [`docs/mvp-report.md`](docs/mvp-report.md) | Итоговая проверка, запуск и ограничения MVP |
 
-## Роль Devin
-
-Работает один Devin без субагентов. Он последовательно выполняет роли системного аналитика, архитектора, Android-разработчика, инженера обработки сигналов, ML-инженера и тестировщика. Перед задачей он читает `AGENTS.md`, профильный документ и актуальный код.
-
 ## Используемый стек
 
 - Android: Kotlin, Android Studio, Jetpack Compose, AndroidX ViewModel, Coroutines/Flow, AudioRecord, SensorManager, Room, внутреннее хранилище.
