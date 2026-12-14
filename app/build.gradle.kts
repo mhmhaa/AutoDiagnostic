@@ -23,7 +23,8 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        val accountApi = providers.gradleProperty("accountApiUrl").orElse("").get()
+        val accountApi = providers.gradleProperty("accountApiUrl")
+            .orElse("https://diagnostics.saykinwood.ru").get()
         require(accountApi.matches(Regex("[a-zA-Z0-9:/._-]*"))) { "Invalid accountApiUrl" }
         buildConfigField("String", "ACCOUNT_API_URL", "\"$accountApi\"")
     }
